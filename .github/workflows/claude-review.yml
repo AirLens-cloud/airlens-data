@@ -44,7 +44,10 @@ jobs:
           rm -rf .review-base
           mkdir .review-base
           for f in REVIEW.md review-history.md; do
-            gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/$f?ref=$BASE_SHA" > ".review-base/$f" 2>/dev/null || rm -f ".review-base/$f"
+            if ! gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/$f?ref=$BASE_SHA" > ".review-base/$f" 2> "$RUNNER_TEMP/rules-err"; then
+              rm -f ".review-base/$f"
+              grep -q "HTTP 404" "$RUNNER_TEMP/rules-err" || echo "::warning::$f not fetched from base (not a 404) - reviewing without it: $(head -c 200 "$RUNNER_TEMP/rules-err")"
+            fi
           done
           ls -l .review-base
 
