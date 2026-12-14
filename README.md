@@ -1,5 +1,17 @@
 # airlens-data
 
+**English summary.** This repository holds the scheduled data collectors behind [AirLens](https://airlens.cloud), a free, no-account air-quality observation service. Scheduled jobs pull public weather, air-quality, fire and forecast data (Open-Meteo, NOAA GEFS-Aerosols and GFS, CAMS, NASA FIRMS, OpenAQ, AirKorea, EEA and others) on schedules from hourly to weekly. Most run on GitHub Actions; a small sidecar server ([`e2-sidecar/`](e2-sidecar/README.md)) collects the hourly OpenAQ and Sensor.Community readings. They publish JSON snapshots to the Hugging Face dataset [`Robeedau/airlens-live`](https://huggingface.co/datasets/Robeedau/airlens-live), which anyone can read without a key. The web app [`airlens-web`](https://github.com/AirLens-cloud/airlens-web) and its public API read the same files.
+
+- The published schemas and the data-quality score (DQSS) are defined in [`contracts/`](contracts/README.md). The rule that every displayed value carries its unit, nature, valid time and source is in [`contracts/EVIDENCE_CONTRACT.md`](contracts/EVIDENCE_CONTRACT.md).
+- Every source, its license and the required attribution are listed in [`DATA_SOURCES.md`](DATA_SOURCES.md).
+- Two jobs, `ml-predict` and `band-forecast`, run a private inference package to publish PM2.5 estimates with p10–p90 intervals. Every other collector is fully in this repository.
+- Tests: `python -m pytest scripts -q` with Python 3.11 (see [`AGENTS.md`](AGENTS.md)). Report problems in [Issues](https://github.com/AirLens-cloud/airlens-data/issues), and security problems privately through the Security tab.
+- License: AGPL-3.0 for the code. Each upstream dataset keeps its own license.
+
+The rest of this README is in Korean.
+
+---
+
 AirLens 데이터 수집 파이프라인 — 스케줄 수집기가 외부 공개 API에서 데이터를 모아
 Hugging Face 데이터셋 [`Robeedau/airlens-live`](https://huggingface.co/datasets/Robeedau/airlens-live)로 발행한다.
 (2026-08-26 비공개 ML 모노레포에서 분리. 2026-10-10 public 전환 — 모든 스케줄 잡이 GitHub hosted 러너(`ubuntu-latest`)에서 돈다. 이전 이력은 비공개 보관 레포에 보존.)
