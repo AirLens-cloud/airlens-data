@@ -1,11 +1,14 @@
-# e2-sidecar — OpenAQ / Sensor.Community 시간별 수집기 + 예보 수집 정시 dispatch (airlens-e2 VM)
+# e2-sidecar — OpenAQ / Sensor.Community 시간별 수집기 + 예보 수집 정시 dispatch (airlens-collector VM)
 
-GitHub Actions 밖에서 도는 유일한 수집 레인. Oracle E2 VM(`airlens-e2`,
+GitHub Actions 밖에서 도는 유일한 수집 레인. Azure VM(`airlens-collector`, 한국 중부,
 Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF dataset
 `Robeedau/airlens-live`의 `openaq-shadow/`·`sensor-community-shadow/`로 직접
 발행한다. 2026-09-02까지 VM에만 존재하던(소스컨트롤 밖) 실물을 sha256 대조로
 회수해 편입했다 — **이 디렉터리가 정본, VM은 배포 대상이다.** 수정은 여기서
 하고 `./deploy.sh`로 내보낸다. VM에서 직접 고치지 않는다.
+
+2026-12-19에 Oracle E2 VM(`airlens-e2`)에서 이 Azure VM으로 옮겼다. 디렉터리·변수 이름
+(`e2-sidecar`, `E2_HOST`, `E2_SSH_KEY`)과 user-agent의 `e2`는 옛 이름 그대로 둔다.
 
 같은 VM의 타이머가 6시간마다 예보 수집 워크플로(`forecast-collect.yml`)를
 `workflow_dispatch` API로 정시에 시작시킨다. 수집은 hosted 러너에서 돌고 이 VM은
@@ -148,8 +151,8 @@ curl -sL https://huggingface.co/datasets/Robeedau/airlens-live/resolve/main/aq-d
 
 ## 감시 독립성
 
-freshness probe(`e2-shadow-freshness.yml`)는 **hosted 러너에 남긴다** — E2가
-죽으면 E2 위의 무엇도 그 사실을 보고할 수 없기 때문. 이 원칙은 이 VM으로
+freshness probe(`e2-shadow-freshness.yml`)는 **hosted 러너에 남긴다** — VM이
+죽으면 그 VM 위의 무엇도 그 사실을 보고할 수 없기 때문. 이 원칙은 이 VM으로
 잡을 더 옮길 때도 유지한다. dispatch도 같다 — 이 VM이 죽으면 dispatch는 멈추지만
 워크플로의 `schedule` 백업은 hosted에 남아 있어 예보 수집이 늦게나마 돈다.
 예보 수집이 정시로 시작됐는지 보는 쪽(위 검증 4)도 VM 밖에서 한다.
