@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# deploy.sh — push this directory's sidecar onto the airlens-e2 VM. Idempotent.
+# deploy.sh — push this directory's sidecar onto the collector VM (Azure
+# `airlens-collector` since 2026-12-19; formerly Oracle `airlens-e2`). Idempotent.
 #
 # The sidecar ran un-source-controlled on the VM until 2026-09-02; this repo
 # copy is now the single source of truth and the VM is a deploy target, not an
