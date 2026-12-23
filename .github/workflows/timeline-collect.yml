@@ -34,6 +34,8 @@ jobs:
       # 건강 신호가 아님 — 파이프라인이 도는지는 generatedAt 로 잰다(green≠working 회피).
       MAX_STALENESS_HOURS: "9"
       MIN_FRAMES: "5"
+      # 지금 값 격자(current-pm25-grid.json)와 같은 1도. 기본값 2도에서는 같은 도시의 값이 지도와 달랐다.
+      AQ_TIMELINE_RES_DEG: "1.0"
 
     steps:
       - name: Checkout repository
