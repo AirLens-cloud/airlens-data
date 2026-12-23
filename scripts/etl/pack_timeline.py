@@ -9,11 +9,11 @@
 
 `steps` 는 칸마다 하나다(남쪽 줄부터, 한 줄 안에서는 서쪽부터). `base` 장의 같은 칸에 더하면,
 `base` 가 null 이면 바로 앞 칸에 차례로 더하면 그 칸의 값(0.1 µg/m³ 단위)이 된다. -1 은 값 없음.
-장의 순서는 가장 새 분석, 그 뒤의 시각들, 그 앞의 시각들이다.
+장의 순서는 가장 새 분석(분석이 하나도 없으면 가장 짧은 예보), 그 뒤의 시각들, 그 앞의 시각들이다.
 
 지금 값만 필요한 화면을 위해 앞의 두 줄(머리와 가장 새 분석, 압축 50KB)은 따로도 쓴다.
 
-사용법: python3 scripts/etl/pack_timeline.py <collect_gefs_timeline.py 가 쓴 폴더>
+사용법: python3 scripts/etl/pack_timeline.py <collect_gefs_timeline.py 가 쓴 폴더> <새 파일을 쓸 폴더>
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ LEVEL_ENDS = {150, 350, 550, 750, 1500}
 
 
 def tenths(value: float | None) -> int:
-    """0.1 단위의 정수. 화면이 다시 정수로 줄이거나 등급을 매겨도 원래 값과 같게 나온다."""
+    """0.1 단위의 정수. 등급은 원래 값과 같고, 10 부터는 화면이 정수로 줄여도 같은 수가 나온다."""
     if value is None:
         return -1
     hundredths = round(value * 100)
@@ -41,19 +41,17 @@ def tenths(value: float | None) -> int:
 
 def pack(manifest: dict, frames: list[dict]) -> list[str]:
     """manifest 와 그 순서대로의 프레임들 → 파일의 줄들."""
-    first = frames[0]
-    grid = {key: first[key] for key in ("latMin", "lonMin", "dLat", "dLon", "nLat", "nLon")}
-    south = round((LAT_MIN - grid["latMin"]) / grid["dLat"])
-    rows = round((LAT_MAX - LAT_MIN) // grid["dLat"]) + 1
-    cut = slice(south * grid["nLon"], (south + rows) * grid["nLon"])
-
+    step = manifest["resolution"]
+    n_lat, n_lon = round((LAT_MAX - LAT_MIN) // step) + 1, round(360 / step)
     codes = []
     for frame in frames:
-        if any(frame[key] != value for key, value in grid.items()):
-            raise ValueError("프레임마다 격자가 다르다")
-        if len(frame["points"]) != grid["nLat"] * grid["nLon"]:
-            raise ValueError(f"프레임의 칸 수가 격자와 다르다: {len(frame['points'])}")
-        codes.append([tenths(point["value"]) for point in frame["points"][cut]])
+        # 해독기는 값이 없는 칸을 빼 버린다. 순서대로 세지 않고 좌표로 자리를 찾는다.
+        cells = [-1] * (n_lat * n_lon)
+        for point in frame["points"]:
+            row, col = round((point["lat"] - LAT_MIN) / step), round((point["lon"] + 180) / step)
+            if 0 <= row < n_lat:
+                cells[row * n_lon + col] = tenths(point["value"])
+        codes.append(cells)
 
     leads = [meta["leadHours"] for meta in manifest["frames"]]
     newest = max(i for i, lead in enumerate(leads) if lead == min(leads))
@@ -66,9 +64,12 @@ def pack(manifest: dict, frames: list[dict]) -> list[str]:
         **{key: manifest[key] for key in ("variable", "source", "refTime", "generatedAt")},
         "unit": "ug/m3",
         "scale": 0.1,
-        **grid,
         "latMin": LAT_MIN,
-        "nLat": rows,
+        "lonMin": -180,
+        "dLat": step,
+        "dLon": step,
+        "nLat": n_lat,
+        "nLon": n_lon,
         "frames": [{key: meta[key] for key in ("validTime", "leadHours", "cycle")}
                    for meta in manifest["frames"]],
     }
@@ -81,13 +82,14 @@ def pack(manifest: dict, frames: list[dict]) -> list[str]:
 
 
 def main(argv: list[str]) -> None:
-    folder = Path(argv[0])
+    folder, out = map(Path, argv)
     manifest = json.loads((folder / "manifest.json").read_text())
     frames = [json.loads((folder / meta["file"]).read_text()) for meta in manifest["frames"]]
     lines = pack(manifest, frames)
+    out.mkdir(exist_ok=True)
     for name, kept in ((PACK, lines), (LATEST, lines[:2])):
         text = "\n".join(kept) + "\n"
-        (folder / name).write_text(text)
+        (out / name).write_text(text)
         print(f"{name}: {len(kept) - 1}장, {len(text) / 1e6:.2f}MB")
 
 

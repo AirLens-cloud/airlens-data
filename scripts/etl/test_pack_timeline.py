@@ -9,13 +9,13 @@ import pack_timeline as m
 HOURS = [f"2026-12-{day:02d}T{hour:02d}:00:00Z" for day in (22, 23) for hour in range(0, 24, 3)]
 
 
-def _frame(values, lat_min=-90, res=30.0, n_lon=2):
-    """남쪽 줄부터 값을 채운 프레임. res 30도면 줄은 -90·-60·…·90 일곱 개."""
-    n_lat = len(values) // n_lon
-    points = [{"lat": lat_min + res * (i // n_lon), "lon": -180 + res * (i % n_lon), "value": v}
-              for i, v in enumerate(values)]
-    return {"nLat": n_lat, "nLon": n_lon, "latMin": float(lat_min), "lonMin": -180.0,
-            "dLat": res, "dLon": res, "points": points}
+CELLS = 7 * 12  # 30도 칸: 줄은 -90·-60·…·90 일곱 개, 한 줄은 -180부터 150까지 열두 칸
+
+
+def _frame(values):
+    """남쪽 줄부터 값을 채운 프레임. 수집기가 쓰는 자리 중 묶을 때 읽는 것만."""
+    return {"points": [{"lat": -90 + 30.0 * (i // 12), "lon": -180 + 30.0 * (i % 12), "value": v}
+                       for i, v in enumerate(values)]}
 
 
 def _manifest(leads):
@@ -72,31 +72,31 @@ def test_unpacks_to_the_values_of_the_frames():
     random.seed(7)
     leads = [0, 3, 0, 3, 6]
     frames = [_frame([None if random.random() < 0.1 else round(random.uniform(0, 400), 2)
-                      for _ in range(14)]) for _ in leads]
+                      for _ in range(CELLS)]) for _ in leads]
     head, grids = _unpack(m.pack(_manifest(leads), frames))
     # -60 도부터 84 도까지의 줄만 담는다: 30도 칸이면 -60·-30·0·30·60
     assert (head["latMin"], head["nLat"], head["dLat"]) == (-60, 5, 30)
-    assert (head["lonMin"], head["nLon"], head["dLon"]) == (-180, 2, 30)
+    assert (head["lonMin"], head["nLon"], head["dLon"]) == (-180, 12, 30)
     assert sorted(grids) == [0, 1, 2, 3, 4]
     for i, frame in enumerate(frames):
-        assert grids[i] == [m.tenths(p["value"]) for p in frame["points"][2:12]]
+        assert grids[i] == [m.tenths(p["value"]) for p in frame["points"][12:72]]
 
 
 def test_starts_with_the_newest_analysis_then_the_hours_ahead():
     leads = [0, 3, 0, 3, 6]
-    lines = m.pack(_manifest(leads), [_frame([1.0] * 14) for _ in leads])
+    lines = m.pack(_manifest(leads), [_frame([1.0] * CELLS) for _ in leads])
     order = [(line["frame"], line["base"]) for line in map(json.loads, lines[1:])]
     assert order == [(2, None), (3, 2), (4, 3), (1, 2), (0, 1)]
 
 
 def test_without_an_analysis_starts_with_the_shortest_forecast():
     leads = [9, 6, 6, 9]
-    lines = m.pack(_manifest(leads), [_frame([1.0] * 14) for _ in leads])
+    lines = m.pack(_manifest(leads), [_frame([1.0] * CELLS) for _ in leads])
     assert json.loads(lines[1])["frame"] == 2
 
 
 def test_head_says_what_when_and_from_whom():
-    head = json.loads(m.pack(_manifest([0, 3]), [_frame([1.0] * 14)] * 2)[0])
+    head = json.loads(m.pack(_manifest([0, 3]), [_frame([1.0] * CELLS)] * 2)[0])
     assert head["schemaVersion"] == "1.0"
     assert (head["variable"], head["unit"], head["scale"]) == ("pm2_5", "ug/m3", 0.1)
     assert head["source"] == "NOAA GEFS-Aerosols"
@@ -105,25 +105,29 @@ def test_head_says_what_when_and_from_whom():
     assert head["frames"][1] == {"validTime": HOURS[1], "leadHours": 3, "cycle": "2026-12-23T12:00:00Z"}
 
 
-def test_refuses_frames_that_do_not_fit_together():
-    holes = _frame([1.0] * 14)
-    del holes["points"][3]
-    with pytest.raises(ValueError, match="칸 수"):
-        m.pack(_manifest([0]), [holes])
-    with pytest.raises(ValueError, match="격자"):
-        m.pack(_manifest([0, 3]), [_frame([1.0] * 14), _frame([1.0] * 26, res=15.0)])
+def test_a_cell_that_the_decoder_left_out_has_no_value():
+    """grib_decode 는 빈 칸을 null 로 남기지 않고 빼 버린다 — 그 뒤 칸들이 밀리면 안 된다."""
+    whole = _frame([float(i) for i in range(CELLS)])
+    gone = {3, *range(24, 36), 40, 71}  # 묶지 않는 남극의 한 칸, 남위 30도 줄 전체, 적도의 한 칸, 묶는 마지막 칸
+    holes = {"points": [p for i, p in enumerate(whole["points"]) if i not in gone]}
+    _, grids = _unpack(m.pack(_manifest([0, 3]), [whole, holes]))
+    assert grids[0] == [m.tenths(i) for i in range(12, 72)]
+    assert grids[1] == [-1 if i in gone else m.tenths(i) for i in range(12, 72)]
 
 
-def test_writes_the_files_next_to_the_frames(tmp_path):
+def test_writes_the_files_into_a_folder_of_their_own(tmp_path):
     manifest = _manifest([0, 3])
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    frames, out = tmp_path / "timeline", tmp_path / "pack"
+    frames.mkdir()
+    (frames / "manifest.json").write_text(json.dumps(manifest))
     for meta in manifest["frames"]:
-        (tmp_path / meta["file"]).write_text(json.dumps(_frame([2.5] * 14)))
-    m.main([str(tmp_path)])
-    text = (tmp_path / "pm25-pack.v1.ndjson").read_text()
+        (frames / meta["file"]).write_text(json.dumps(_frame([2.5] * CELLS)))
+    m.main([str(frames), str(out)])
+    assert sorted(p.name for p in out.iterdir()) == ["pm25-latest.v1.ndjson", "pm25-pack.v1.ndjson"]
+    text = (out / "pm25-pack.v1.ndjson").read_text()
     assert text.endswith("\n") and " " not in text.replace("NOAA GEFS", "")
     _, grids = _unpack(text.splitlines())
-    assert grids == {0: [25] * 10, 1: [25] * 10}
+    assert grids == {0: [25] * 60, 1: [25] * 60}
     # 지금 값 하나만 필요한 화면은 앞의 두 줄만 받는다.
-    latest = (tmp_path / "pm25-latest.v1.ndjson").read_text()
+    latest = (out / "pm25-latest.v1.ndjson").read_text()
     assert text.startswith(latest) and latest.count("\n") == 2 and latest.endswith("\n")
