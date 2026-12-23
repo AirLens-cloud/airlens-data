@@ -21,7 +21,7 @@ Hugging Face 데이터셋 [`Robeedau/airlens-live`](https://huggingface.co/datas
 | 워크플로 | 주기 | 수집원 → HF 발행 경로 |
 |---|---|---|
 | `data-collect-hourly` | 3h | Open-Meteo 날씨·해양·가스(O3/NO2/CO) + NOAA GEFS PM2.5/PM10 + GFS 바람 → `aq-data/`, `wind-data/` |
-| `timeline-collect` | 3h | NOAA GEFS PM2.5 ±24h 타임라인 → `aq-data/timeline/` |
+| `timeline-collect` | 3h | NOAA GEFS PM2.5 ±24h 타임라인 → `aq-data/timeline/` (시각별 프레임·`manifest.json`, 모두를 한 파일로 묶은 `pm25-pack.v1.ndjson`과 그 가운데 가장 새 분석만 담은 `pm25-latest.v1.ndjson` — 형식은 `scripts/etl/pack_timeline.py` 머리말) |
 | `forecast-collect` | 6h | Open-Meteo CAMS 도시별 PM2.5 예보 → `aq-data/forecast.json` (도시 시드 = `seed/cams_forecast.json`) |
 | `firms-collect` | 6h | NASA FIRMS 화재 핫스팟 → `wind-data/active-fires.json` |
 | `news-collect` | 6h | RSS 뉴스 → `news-data/articles.json` |

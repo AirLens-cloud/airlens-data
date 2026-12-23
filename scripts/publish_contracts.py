@@ -170,7 +170,7 @@ PRODUCTS: list[dict] = [
         "nature": "forecast",
         "variables": [{"name": "pm2_5", "unit": "unverified — payload에 unit 필드 없음, NOAA GEFS-Aerosols 관례상 µg/m³ 추정"}],
         "spatialCoverage": "global",
-        "temporalCoverage": "-24h..+24h, 3h step (다수 개별 프레임 파일 + manifest.json)",
+        "temporalCoverage": "-24h..+24h, 3h step (다수 개별 프레임 파일 + manifest.json, 모두를 묶은 pm25-pack.v1.ndjson, 가장 새 분석만 담은 pm25-latest.v1.ndjson)",
         "resolution": "unverified — 파일 내 격자 해상도 미재확인(제조사 grid 그대로 사용 추정)",
         "sourceRefs": ["noaa-gefs-aerosols"],
         "license": "US public domain (data-collect-hourly.yml:149 comment; 동일 NOAA GEFS-Aerosols 계열)",
