@@ -59,6 +59,11 @@ jobs:
       - name: Collect GEFS timeline frames (PM2.5 ±24h, 3h step)
         run: python3 scripts/etl/collect_gefs_timeline.py
 
+      # 시각을 넘겨 가며 보는 지도가 받는 파일 하나(프레임을 따로 받는 것의 1/6 크기)와,
+      # 그 가운데 가장 새 분석 한 장만 담은 작은 파일.
+      - name: Pack the frames into one file
+        run: python3 scripts/etl/pack_timeline.py timeline
+
       - name: Upload timeline frames + manifest to HF dataset repo
         run: |
           if [ ! -f timeline/manifest.json ]; then
