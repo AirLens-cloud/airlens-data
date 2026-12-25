@@ -12,6 +12,7 @@ EVIDENCE_CONTRACT.md §7 conformance 요구 중 이 스크립트가 커버하는
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -179,6 +180,31 @@ def test_derive_source_status_reflects_worst_linked_product(sample_entries):
     assert by_id["nasa-firms"]["status"] == "degraded"
     # aq-data-grids(ready, SLA 미계약이라도 partial) 를 참조하는 open-meteo-air-quality 는 active.
     assert by_id["open-meteo-air-quality"]["status"] == "active"
+
+
+def test_prediction_products_are_owned_here_and_share_the_alarm_age_limit():
+    # Arrange — 예측과 품질은 이 레포의 ml-predict.yml 이 한 실행에서 발행한다. SLA 를 비워 두면 멈춰도 'partial' 로만 보인다.
+    # 경보(predictions-freshness-healthcheck)와 다른 값이면 같은 발행물이 한쪽에서는 정상, 다른 쪽에서는 지연이 된다.
+    probe = (CONTRACTS_DIR.parent / "scripts" / "etl" / "probe_predictions_freshness.py").read_text(encoding="utf-8")
+    limit = re.search(r'^DEFAULT_MAX_AGE_HOURS = "(\d+)"$', probe, re.M)
+    assert limit, "프로브의 허용 나이를 못 읽었다"
+    sla = int(limit.group(1)) * 3600
+    paths = {"aq-data-predictions": "aq-data/predictions/grid_latest.json", "aq-data-quality": "aq-data/data_quality.json"}
+
+    for product_id, path in paths.items():
+        product = next(p for p in pc.PRODUCTS if p["productId"] == product_id)
+        assert ".github/workflows/ml-predict.yml" in product["owner"], product_id
+        assert product["freshnessSlaSeconds"] == sla, product_id
+
+        # Act — 한도 안이면 ready, 넘으면 stale
+        states = []
+        for age in (sla - 600, sla + 600):
+            grouped, _ = pc.group_by_product([_file(path, age_seconds=age)])
+            health = pc.build_product_health(pc.build_manifest(grouped))
+            states.append(next(p for p in health["products"] if p["productId"] == product_id)["status"])
+
+        # Assert
+        assert states == ["ready", "stale"], product_id
 
 
 # ── EvidenceEnvelope schema: withheld/no-coverage requires reason (§7) ──

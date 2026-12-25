@@ -13,17 +13,17 @@
 |---|---|---|---|---|
 | `current-aq-grid.v1` | `aq-data/current-{pm25,pm10}-grid.json` | `scripts/etl/collect_noaa_aq.py` (`data-collect-hourly.yml`) | `validate.py` (`hf_publish.py --schema`) | — |
 | `web-aq-grid.v1` | `mac-data/data/web/v1/current-{pm25,pm10}-grid.json` | `scripts/etl/build_web_aq_grid.py` (`mac-data-publish.yml`) | `validate.py` (`hf_publish.py --schema`) | — |
-| `grid_latest.v1` | `aq-data/predictions/grid_latest.json`, `aq-data/predictions/history/grid_<YYYYMMDDHH>.json` | ML 파이프라인(비공개) | `validate.py` (`hf_publish.py --schema auto`) | — |
-| `data_quality.v1` | `aq-data/data_quality.json`, `aq-data/quality-history/quality_<YYYYMMDDHH>.json` | ML 파이프라인(비공개) | `validate.py` (`hf_publish.py --schema auto`) | — |
-| `data_quality_withheld.v1` | `aq-data/data_quality.json` (DQSS 게이트 실패 때 대신 발행) | ML 파이프라인(비공개) | `validate.py` (`hf_publish.py --schema auto`) | — |
-| `shadow_stations.v1` | `aq-data/quality-history/shadow_<YYYYMMDDHH>.json` | ML 파이프라인(비공개) | `validate.py` (`hf_publish.py --schema auto`) | — |
-| `w3-band-v1` | `aq-data/forecast-band/latest.json` | ML 파이프라인(비공개) | `validate.py` (`hf_publish.py --schema auto`) | — |
+| `grid_latest.v1` | `aq-data/predictions/grid_latest.json`, `aq-data/predictions/history/grid_<YYYYMMDDHH>.json` | 비공개 추론 wheel (`ml-predict.yml`) | `validate.py` (`hf_publish.py --schema auto`) | — |
+| `data_quality.v1` | `aq-data/data_quality.json`, `aq-data/quality-history/quality_<YYYYMMDDHH>.json` | 비공개 추론 wheel (`ml-predict.yml`) | `validate.py` (`hf_publish.py --schema auto`) | — |
+| `data_quality_withheld.v1` | `aq-data/data_quality.json` (DQSS 게이트 실패 때 대신 발행) | 비공개 추론 wheel (`ml-predict.yml`) | `validate.py` (`hf_publish.py --schema auto`) | — |
+| `shadow_stations.v1` | `aq-data/quality-history/shadow_<YYYYMMDDHH>.json` | 비공개 추론 wheel (`ml-predict.yml`) | `validate.py` (`hf_publish.py --schema auto`) | — |
+| `w3-band-v1` | `aq-data/forecast-band/latest.json` | 비공개 추론 wheel (`band-forecast.yml`) | `validate.py` (`hf_publish.py --schema auto`) | — |
 | `data-product-manifest.v1` | `meta/product_manifest.json` | `scripts/publish_contracts.py` (`contracts-publish.yml`) | `jsonschema` (`publish_contracts.py`) | §5-1 |
 | `source-registry.v1` | `meta/source_registry.json` | 위와 같음 | 위와 같음 | §5-4 |
 | `product-health.v1` | `meta/product_health.json` | 위와 같음 | 위와 같음 | §5-5 |
 | `evidence-envelope.v1` | 사용자에게 보이는 값 하나의 최소 단위 | 아직 발행물 없음 (테스트에서만 사용) | `jsonschema` (테스트) | §2 |
 
-ML 산출물 계약 5종은 아직 이 레포가 발행하지 않는다. ML 추론 잡을 이 레포로 옮길 때 `hf_publish.py --schema auto`로 발행 직전 검사를 붙인다.
+ML 산출물 계약 5종은 비공개 추론 wheel이 만들고 이 레포의 두 워크플로(위 표)가 발행한다. 발행 직전에 `hf_publish.py --schema auto`로 검사한다.
 
 `current-aq-grid.v1`과 `web-aq-grid.v1`은 파일 이름이 같지만 다른 계약이다. 앞의 것은 조밀 격자이고 뒤의 것은 웹용으로 줄인 희소 격자다.
 

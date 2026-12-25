@@ -2037,6 +2037,25 @@ def test_grid_age_limit_is_the_same_for_dispatch_schedule_and_local_runs(probe_w
     assert probe.DEFAULT_MAX_AGE_HOURS == default
 
 
+def test_probe_cadence_is_the_vm_timer_interval_and_the_age_limit_is_two_of_them(probe_workflow):
+    # Arrange — 정시 발행 주기는 수집 서버 타이머가 정한다. 타이머만 바꾸면 이슈의 '연속 결손' 수가 틀리고, 허용 나이가 주기의
+    # 두 배보다 짧으면 한 번 빠진 것만으로 경보가 오래 열린다.
+    timer = (ROOT / "e2-sidecar" / "systemd" / "airlens-ml-dispatch.timer").read_text(encoding="utf-8")
+    calendar = re.search(r"^OnCalendar=\*-\*-\* 00/(\d+):\d\d:00 UTC$", timer, re.M)
+    assert calendar, "타이머의 OnCalendar 를 못 읽었다"
+    step = next(s for _j, _i, s in all_steps(probe_workflow) if s.get("id") == "probe")
+    path = ROOT / "scripts" / "etl" / "probe_predictions_freshness.py"
+    spec = importlib.util.spec_from_file_location("_probe_for_cadence_guard", path)
+    assert spec is not None and spec.loader is not None
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+
+    # Act / Assert
+    assert step["env"]["PREDICTIONS_CADENCE_HOURS"] == calendar.group(1)
+    assert probe.DEFAULT_CADENCE_HOURS == calendar.group(1)
+    assert float(probe.DEFAULT_MAX_AGE_HOURS) == 2 * float(calendar.group(1))
+
+
 def test_alert_issue_title_names_both_signals_and_lookup_and_create_share_it(probe_workflow):
     # Arrange
     step = next(s for _j, _i, s in all_steps(probe_workflow) if s.get("name") == "Open, refresh, or close the alert issue")

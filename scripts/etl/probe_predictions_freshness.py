@@ -28,8 +28,8 @@
 넣어서 "지금 막 죽었나, 원래 이 정도로 새고 있었나" 를 한 줄로 구분시킨다.
 
 환경변수(전부 선택):
-  PREDICTIONS_MAX_AGE_HOURS   grid_latest 허용 나이 (기본 8 — `DEFAULT_MAX_AGE_HOURS`)
-  PREDICTIONS_CADENCE_HOURS   발행 주기 (기본 3)
+  PREDICTIONS_MAX_AGE_HOURS   grid_latest 허용 나이 (기본 4 — `DEFAULT_MAX_AGE_HOURS`)
+  PREDICTIONS_CADENCE_HOURS   발행 주기 (기본 2 — `DEFAULT_CADENCE_HOURS`)
   BAND_MAX_AGE_HOURS          예측 밴드 허용 나이 (기본 12 — 웹의 오래됨 기준과 같다)
   WATCHED_WORKFLOWS           상태를 볼 워크플로 파일명, 쉼표 구분 (기본 `ml-predict.yml,band-forecast.yml`).
                               비우면 상태 점검을 건너뛴다. 발행 워크플로를 일부러 끄는 작업(롤백 등)을 할 때는
@@ -59,9 +59,11 @@ GITHUB_API = "https://api.github.com"
 
 BAND_MAX_AGE = timedelta(hours=12)  # airlens-web 의 오래됨 기준(12h)과 같다
 DEFAULT_WATCHED = "ml-predict.yml,band-forecast.yml"
-# grid_latest 허용 나이(시간). 발행 주기는 3h 지만 GitHub 스케줄 지연으로 실제 간격이 중앙값 5~6.5h 라 4h 면 지연만으로
-# 경보가 열린다. 정시 호출이 ml 예측까지 오면 4h 로 되돌린다. 워크플로의 dispatch 기본값·스케줄 대체값과 같아야 한다.
-DEFAULT_MAX_AGE_HOURS = "8"
+# grid_latest 허용 나이(시간) = 정시 발행 주기 2h 의 두 배. 수집 서버 타이머가 발행을 정시에 깨우는 동안만 맞는 값이다
+# (GitHub 스케줄만 있을 때는 간격 중앙값이 5~9h 라 8h 를 썼다). 워크플로의 dispatch 기본값·스케줄 대체값과 같아야 한다.
+DEFAULT_MAX_AGE_HOURS = "4"
+# 발행 주기(시간) = `e2-sidecar/systemd/airlens-ml-dispatch.timer` 의 간격. 워크플로가 주는 값과 같아야 한다.
+DEFAULT_CADENCE_HOURS = "2"
 # history 슬롯 시각(관측 정각)이 발행 시각보다 이른 정도. 2주 실측 중앙값 0.6h, 최대 약 1h.
 SLOT_LAG_HOURS = 1.0
 
@@ -352,7 +354,7 @@ def fetch_workflow_states(
 
 def main() -> int:
     max_age = timedelta(hours=float(os.environ.get("PREDICTIONS_MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS)))
-    cadence = timedelta(hours=float(os.environ.get("PREDICTIONS_CADENCE_HOURS", "3")))
+    cadence = timedelta(hours=float(os.environ.get("PREDICTIONS_CADENCE_HOURS", DEFAULT_CADENCE_HOURS)))
     band_max_age = timedelta(hours=float(os.environ.get("BAND_MAX_AGE_HOURS", "12")))
     timeout = int(os.environ.get("PREDICTIONS_PROBE_TIMEOUT", "30"))
     now = datetime.now(timezone.utc)

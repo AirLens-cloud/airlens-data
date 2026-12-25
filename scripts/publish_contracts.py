@@ -49,12 +49,13 @@ CONTRACTS_DIR = REPO_ROOT / "contracts"
 # 않게 설계했다(순서 무관 — 매칭 함수가 첫 일치를 그대로 쓰되 접두어가 배타적이라
 # 충돌이 없다). 여기 없는 파일은 "unclassified"로 집계해 조용히 누락시키지 않는다.
 #
-# `owner`: 실제로 이 파일을 발행하는 워크플로/시스템. `aq-data/predictions`,
-# `aq-data/quality-history`, `aq-data/data_quality.json`, `insights-data/by_country`,
-# `insights-data/policy-impact`, `blog-data`, `app-models/aod` 는 이 레포의 10개
-# 워크플로 어디에서도 grep 되지 않았다 — AirLens-platform 모노레포(models/ETL)가
-# 발행하는 것으로 보이나 이 레포에서는 확인 불가하다. owner 를 그렇게 정직하게 적고
+# `owner`: 실제로 이 파일을 발행하는 워크플로/시스템. `insights-data/by_country`,
+# `insights-data/policy-impact`, `blog-data`, `app-models/aod` 는 이 레포의 워크플로
+# 어디에서도 grep 되지 않았다 — AirLens-platform 모노레포(models/ETL)가 발행하는 것으로
+# 보이나 이 레포에서는 확인 불가하다. owner 를 그렇게 정직하게 적고
 # freshnessSlaSeconds 는 null + reason 으로 남긴다(§1-1 위반 회피).
+# `aq-data/predictions`, `aq-data/quality-history`, `aq-data/data_quality.json` 은
+# 2026-10-19 부터 이 레포의 `ml-predict.yml` 이 발행한다(모델 코드만 비공개 추론 wheel).
 # ──────────────────────────────────────────────────────────────────────
 PRODUCTS: list[dict] = [
     {
@@ -298,40 +299,43 @@ PRODUCTS: list[dict] = [
     {
         "productId": "aq-data-predictions",
         "title": "AOD→PM2.5 model predictions (p10-p90 + DQSS)",
-        "description": "XGBoost-GTWR 기반 예측 그리드, uncertainty 밴드 포함(payload 실측: predicted_p10/p50/p90, epistemic_std).",
-        "owner": "AirLens-platform monorepo (models/ETL) — 이 레포 10개 워크플로 어디에서도 aq-data/predictions 발행 경로가 grep 되지 않음",
+        "description": "한국 측정소 지점마다 낸 PM2.5 예측, uncertainty 밴드 포함(payload 실측: predicted_p10/p50/p90, epistemic_std). 이름은 grid 지만 격자가 아니라 지점 목록이다.",
+        "owner": "airlens-data (.github/workflows/ml-predict.yml) — 모델 코드는 비공개 추론 wheel",
         "nature": "inferred",
         "variables": [
-            {"name": "predicted_p10/p50/p90", "unit": "unverified — payload에 unit 필드 없음, PM2.5 문맥상 µg/m³ 추정"},
+            {"name": "predicted_p10/p50/p90", "unit": "µg/m³ (payload metadata.unit)"},
             {"name": "uncertainty/epistemic_std", "unit": "unverified"},
         ],
-        "spatialCoverage": "unverified — 이 레포에서 생성 코드가 없어 커버리지 재확인 불가(payload count=621 관측)",
-        "temporalCoverage": "unverified — 관측된 관측 슬롯 필드(observation_slot) 기준으로 3h 근사 추정, 계약 문서 없음",
+        "spatialCoverage": "한국 — OpenAQ 측정소 지점 목록(payload count=661, 2026-12-25 발행분, 시점에 따라 변동)",
+        "temporalCoverage": "최신 1장(grid_latest.json) + 시각별 스냅샷 30일(history/). 발행은 2h 마다(e2-sidecar/systemd/airlens-ml-dispatch.timer)",
         "resolution": "point (per-station, observation_source=openaq-shadow 등)",
-        "sourceRefs": ["airlens-platform-monorepo", "openaq"],
+        "sourceRefs": ["airlens-platform-monorepo", "openaq", "open-meteo-weather"],
         "license": "unverified",
-        "attribution": "AirLens ML-AODtoPM25Model (source 필드 실측값)",
-        "freshnessSlaSeconds": None,
-        "freshnessSlaReason": "이 레포 워크플로가 발행하지 않음 — SLA 계약을 확인할 소스가 없다",
-        "knownLimitations": ["이 매니페스트는 HF 상 실제 파일 존재/나이만 관측했다 — 생성 파이프라인 자체는 이 레포 범위 밖(models/ETL)이라 코드 근거 인용 불가."],
+        "attribution": "AirLens ML-AODtoPM25Model (source 필드 실측값); OpenAQ; Open-Meteo (open-meteo.com)",
+        "freshnessSlaSeconds": 14400,
+        "freshnessSlaReason": "predictions-freshness-healthcheck.yml 이 grid_latest.generated_at 나이 4h 초과에 경보 이슈를 연다 — 같은 값. 4h = 정시 발행 2h 두 번 연속 결손. 여기 나이는 HF commit 시각 기준이라 몇 분 짧다.",
+        "knownLimitations": ["모델 코드는 비공개 추론 wheel 이라 계산 방법의 코드 근거를 이 레포에서 인용할 수 없다 — 이 레포가 갖는 것은 실행·계약 검증·발행 단계다."],
         "paths": ["aq-data/predictions/"],
     },
     {
         "productId": "aq-data-quality",
         "title": "DQSS data quality scores",
         "description": "RuleBasedDQSS 엔진 산출물(payload 실측: measured_weight_range, graded_stations, total_stations).",
-        "owner": "AirLens-platform monorepo (models/ETL) — 이 레포 워크플로 밖",
+        "owner": "airlens-data (.github/workflows/ml-predict.yml) — DQSS 엔진은 비공개 추론 wheel",
         "nature": "analysis",
         "variables": [{"name": "final_score / graded_stations / total_stations", "unit": "n/a (quality score, dimensionless)"}],
-        "spatialCoverage": "unverified — total_stations=621(payload 실측 스냅샷, 시점에 따라 변동 가능)",
-        "temporalCoverage": "unverified",
+        "spatialCoverage": "한국 — aq-data-predictions 와 같은 지점(total_stations=661, 2026-12-25 발행분, 시점에 따라 변동)",
+        "temporalCoverage": "최신 1장(data_quality.json) + 시각별 스냅샷 30일(quality-history/). aq-data-predictions 와 같은 실행이 발행한다",
         "resolution": "point (per-station)",
         "sourceRefs": ["airlens-platform-monorepo"],
         "license": "unverified",
         "attribution": "AirLens RuleBasedDQSS engine (payload 실측값)",
-        "freshnessSlaSeconds": None,
-        "freshnessSlaReason": "이 레포 워크플로가 발행하지 않음",
-        "knownLimitations": ["payload 자체가 'completeness: unavailable-pending-shadow-aggregation' 등 내부 미측정 필드를 이미 정직하게 표기하고 있다(실측 확인, 2026-09-03)."],
+        "freshnessSlaSeconds": 14400,
+        "freshnessSlaReason": "aq-data-predictions 와 같은 실행이 발행하므로 같은 4h",
+        "knownLimitations": [
+            "payload 자체가 'consistency: unavailable-no-cross-source-pair', 'anomaly_check: unavailable-no-checkpoint' 처럼 아직 재지 못하는 항목을 스스로 적는다(실측 확인, 2026-12-25).",
+            "정보량 게이트를 통과하지 못한 실행은 같은 경로에 보류 문서(data_quality_withheld.v1)를 올린다 — 나이만으로는 보류를 구분하지 못하니 schema_version 을 봐야 한다.",
+        ],
         "paths": ["aq-data/data_quality.json", "aq-data/quality-history/"],
     },
     {
