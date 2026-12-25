@@ -1,7 +1,7 @@
 # HF Live Data — 주간 히스토리 squash (plan: supabase-polymorphic-abelson Wave 4).
 #
 # airlens-live 는 시간별 upsert 로 커밋이 누적된다 (timeline 3h + hourly 격자 +
-# predictions 3h ≈ 주 300+ 커밋). HF 공식 가이드가 "git repo 는 쓰기 많은 DB 가
+# predictions 2h ≈ 주 300+ 커밋). HF 공식 가이드가 "git repo 는 쓰기 많은 DB 가
 # 아니다 — 수천 커밋부터 UX 저하, super_squash 로 압축" 을 권장하므로 주간으로
 # 1커밋 압축한다. 현재 파일 트리는 보존, 히스토리만 소거 (핫 데이터라 무손실).
 # 쿼터 반영은 최대 36h 지연 (HF docs).

@@ -54,13 +54,13 @@ trap '"${SSH[@]}" "rm -rf $STAGE" || true' EXIT
   else
     echo 'NOTE: /etc/airlens/cf_r2_chatlog absent — chatlog-pull timer not enabled.'
   fi
-  # Same for the forecast-collect dispatch timer: without its token every run would just fail.
+  # Same for the two workflow dispatch timers: without their token every run would just fail.
   if sudo test -r /etc/airlens/gh_dispatch_pat; then
-    sudo systemctl enable --now airlens-forecast-dispatch.timer
+    sudo systemctl enable --now airlens-forecast-dispatch.timer airlens-ml-dispatch.timer
   else
-    echo 'NOTE: /etc/airlens/gh_dispatch_pat absent — forecast-dispatch timer not enabled.'
+    echo 'NOTE: /etc/airlens/gh_dispatch_pat absent — workflow dispatch timers not enabled.'
   fi
-  systemctl list-timers airlens-openaq-shadow.timer airlens-sc-shadow.timer airlens-chatlog-pull.timer airlens-forecast-dispatch.timer --no-pager
+  systemctl list-timers airlens-openaq-shadow.timer airlens-sc-shadow.timer airlens-chatlog-pull.timer airlens-forecast-dispatch.timer airlens-ml-dispatch.timer --no-pager
 "
 
-echo "deployed. next slots: sc :05 / openaq :15 / chatlog :35 hourly, forecast dispatch :50 every 6h (UTC 00/06/12/18) — e2-shadow-freshness.yml keeps watching the collectors."
+echo "deployed. next slots: sc :05 / openaq :15 / chatlog :35 hourly, forecast dispatch :50 every 6h (UTC 00/06/12/18), ml dispatch :25 every 2h (UTC even hours) — e2-shadow-freshness.yml keeps watching the collectors."

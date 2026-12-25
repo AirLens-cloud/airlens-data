@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 #
-# dispatch-forecast-collect.sh — start the forecast-collect GitHub workflow through the
-# workflow_dispatch API. Run by airlens-forecast-dispatch.timer (every 6h at :50 UTC).
+# dispatch-forecast-collect.sh [WORKFLOW_FILE] — start a GitHub workflow of this repo through the
+# workflow_dispatch API. Two timers run it:
+#   airlens-forecast-dispatch.timer  no argument     → forecast-collect.yml, every 6h at :50 UTC
+#   airlens-ml-dispatch.timer        ml-predict.yml  → ml-predict.yml, every 2h at :25 UTC
+# No other workflow name is accepted. The file keeps the name of the first workflow it was written for.
 #
-# Why: GitHub's own cron for forecast-collect arrives hours late, and band-forecast follows
-# it through workflow_run. This VM's timer is the on-time trigger. The workflow keeps its
-# schedule as a backup, and its first job skips a second collection inside the same 6-hour
-# slot (scripts/etl/forecast_slot_guard.py), so a late backup does not collect twice.
+# Why: GitHub's own cron arrives hours late or not at all. band-forecast follows forecast-collect
+# through workflow_run, and a prediction loses value with every hour it is late. This VM's timers are
+# the on-time triggers. Both workflows keep their schedule as a backup, and their first job skips a
+# backup run that would only repeat work already published (scripts/etl/forecast_slot_guard.py,
+# scripts/ml/predict_backup_guard.py).
 #
 # The token (fine-grained PAT, this repo only) arrives through systemd LoadCredential. It
 # reaches curl only as a config on stdin (`curl -q -K -`) — never in argv, the environment or
@@ -27,12 +31,18 @@ set -euo pipefail
 export LC_ALL=C
 
 REPO="AirLens-cloud/airlens-data"
-WORKFLOW="forecast-collect.yml"
+WORKFLOW="${1-forecast-collect.yml}"
 REF="main"
 API="https://api.github.com/repos/$REPO/actions/workflows/$WORKFLOW"
 
 log() { echo "dispatch-forecast-collect: $*"; }
 die() { echo "dispatch-forecast-collect: $*" >&2; exit 1; }
+
+# The name goes into the API path, so only the workflows a timer here starts are accepted (an empty argument is not one).
+case "$WORKFLOW" in
+  forecast-collect.yml|ml-predict.yml) ;;
+  *) die "unknown workflow argument (allowed: forecast-collect.yml, ml-predict.yml)" ;;
+esac
 
 # The credential is checked before anything else touches the network.
 [ -n "${CREDENTIALS_DIRECTORY:-}" ] || die "CREDENTIALS_DIRECTORY is not set (run through the systemd unit)"

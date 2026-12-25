@@ -1,4 +1,4 @@
-# e2-sidecar — OpenAQ / Sensor.Community 시간별 수집기 + 예보 수집 정시 dispatch (airlens-collector VM)
+# e2-sidecar — OpenAQ / Sensor.Community 시간별 수집기 + 예보 수집·ML 예측 정시 dispatch (airlens-collector VM)
 
 GitHub Actions 밖에서 도는 유일한 수집 레인. Azure VM(`airlens-collector`, 한국 중부,
 Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF dataset
@@ -10,9 +10,9 @@ Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF da
 2026-12-19에 Oracle E2 VM(`airlens-e2`)에서 이 Azure VM으로 옮겼다. 디렉터리·변수 이름
 (`e2-sidecar`, `E2_HOST`, `E2_SSH_KEY`)과 user-agent의 `e2`는 옛 이름 그대로 둔다.
 
-같은 VM의 타이머가 6시간마다 예보 수집 워크플로(`forecast-collect.yml`)를
-`workflow_dispatch` API로 정시에 시작시킨다. 수집은 hosted 러너에서 돌고 이 VM은
-방아쇠만 당긴다 — 아래 「forecast dispatch 설계 요지」.
+같은 VM의 타이머 둘이 워크플로를 `workflow_dispatch` API로 정시에 시작시킨다. 예보 수집
+(`forecast-collect.yml`)은 6시간마다, ML 예측(`ml-predict.yml`)은 2시간마다다. 일은 hosted
+러너에서 돌고 이 VM은 방아쇠만 당긴다 — 아래 「forecast dispatch 설계 요지」와 「ml dispatch 설계 요지」.
 
 ## 구성
 
@@ -27,8 +27,9 @@ Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF da
 | `systemd/airlens-openaq-shadow.{service,timer}` | `/etc/systemd/system/` | 매시 **:15** (1GB 박스라 메모리 피크 겹침 방지 스태거) |
 | `sidecar/chatlog_pull.py` | `/opt/airlens/sidecar/` | Field Assistant 대화 로그 수신 — R2 `airlens-chatlog` → 로컬 SQLite (stdlib만, SigV4 자체 서명) |
 | `systemd/airlens-chatlog-pull.{service,timer}` | `/etc/systemd/system/` | 매시 **:35** (세 번째 스태거 슬롯) |
-| `bin/dispatch-forecast-collect.sh` | `/usr/local/bin/` | `forecast-collect.yml`을 `workflow_dispatch` API로 시작 (bash + curl). 거절되면 워크플로의 `state`를 읽어, 60일 무활동으로 꺼진 것(`disabled_inactivity`)만 켜고 한 번 재시도, 사람이 끈 것은 그대로 둔다 |
+| `bin/dispatch-forecast-collect.sh` | `/usr/local/bin/` | `forecast-collect.yml`을(인자로 `ml-predict.yml`을 주면 그것을) `workflow_dispatch` API로 시작 (bash + curl). 거절되면 워크플로의 `state`를 읽어, 60일 무활동으로 꺼진 것(`disabled_inactivity`)만 켜고 한 번 재시도, 사람이 끈 것은 그대로 둔다 |
 | `systemd/airlens-forecast-dispatch.{service,timer}` | `/etc/systemd/system/` | 6시간마다 **:50** (UTC 00:50·06:50·12:50·18:50). 시간별 슬롯(:05/:15/:35)과 겹치지 않는다 |
+| `systemd/airlens-ml-dispatch.{service,timer}` | `/etc/systemd/system/` | 2시간마다 **:25** (UTC 짝수 시). 같은 스크립트를 `ml-predict.yml` 인자로 부른다 |
 
 ### chatlog_pull 설계 요지
 
@@ -92,6 +93,28 @@ Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF da
   처음 거절의 HTTP 코드와 `message`가 함께 남아, GitHub가 꺼진 워크플로에 실제로 주는
   응답을 journal에서 볼 수 있다.
 
+### ml dispatch 설계 요지
+
+- **왜 VM이 부르나.** `ml-predict.yml`의 `schedule`은 3시간마다로 적혀 있지만 GitHub이
+  늦추거나 건너뛰어 하루 평균 2.4번, 간격 중앙값 9시간으로 돌았다(2026-11-14~12-24 실측).
+  예측은 늦은 만큼 틀리므로 정시에 2시간마다 시작시킨다. 스크립트와 토큰은 예보 쪽과
+  같다(토큰 범위가 이 레포의 Actions라 새 토큰이 필요 없다).
+- **왜 :25인가.** 예측은 시간별 OpenAQ 파일을 읽는다. 그 파일은 :15 수집기가 :16~:19에
+  올리므로 :25면 새 파일로 돈다. 시간별 슬롯(:05/:15/:35)과 예보 dispatch(:50)와도 겹치지 않는다.
+- **왜 매시간이 아닌가.** 한 번 돌 때 Open-Meteo 무료 조회를 약 360번 쓴다(격자 칸 하나가
+  한 번). 무료 한도는 하루 10,000번이고 호스트마다 따로 센다. IP마다 세는 한도지만 러너
+  IP가 바뀐다고 빠져나가지 않고 우리 호출을 모두 더해서 지킨다. `data-collect-hourly`의
+  날씨 격자(한 번에 612)와 `forecast-collect`의 AIFS 보관(예보 도시마다 한 번, 2026-12-24에
+  91곳)이 같은 호스트(`api.open-meteo.com`)를 쓰므로, 예측이 매시간이면 셋을 합쳐 한도를 넘는다.
+- **중복 방지는 워크플로 쪽이다.** 늦게 온 `schedule` 백업은 `ml-predict.yml`의 첫 잡 `guard`
+  (`scripts/ml/predict_backup_guard.py`)가 마지막 발행이 2시간 30분 안이면 건너뛴다.
+  `workflow_dispatch`로 시작한 run(정시·수동)은 이 판정을 거치지 않고 늘 돈다.
+- **이 타이머가 죽으면** 마지막 발행이 2시간 30분을 넘은 뒤에 온 `schedule` 백업이 돈다.
+  예전처럼 늦을 뿐 멈추지 않는다. 되돌리기도 같다 — VM에서
+  `sudo systemctl disable --now airlens-ml-dispatch.timer`. 다음 `deploy.sh`는 이 타이머를
+  다시 켜므로, 오래 꺼 둘 때는 `deploy.sh`의 켜는 줄에서도 뺀다.
+- 실패 처리와 로그 모양은 위 예보 쪽과 같다(이름만 `ml-predict.yml`).
+
 ## 운영 원칙
 
 - **시크릿은 레포에 두지 않는다.** VM의 파일(root 소유, 0600)을 systemd `LoadCredential`로 주입하고,
@@ -106,8 +129,8 @@ Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF da
   사람 계정이 아닌 이 용도 전용 계정으로 발급하기를 권한다.
   만료되면 dispatch가 401로 실패하고 `schedule` 백업만 남으므로 만료일 전에 교체한다
   (VM의 파일만 바꾸면 된다 — oneshot 유닛이 실행마다 다시 읽는다).
-- 토큰 파일이 없으면 `deploy.sh`는 dispatch 타이머를 켜지 않는다. 토큰을 둔 뒤 `deploy.sh`를
-  다시 돌리거나, VM에서 `sudo systemctl enable --now airlens-forecast-dispatch.timer`를 실행한다.
+- 토큰 파일이 없으면 `deploy.sh`는 dispatch 타이머 둘을 켜지 않는다. 토큰을 둔 뒤 `deploy.sh`를 다시 돌리거나,
+  VM에서 `sudo systemctl enable --now airlens-forecast-dispatch.timer airlens-ml-dispatch.timer`를 실행한다.
 - dispatch 스크립트는 토큰을 명령줄·환경 변수·로그에 두지 않는다. curl 설정을 stdin(`curl -q -K -`)으로
   넘기고(`-q`는 `~/.curlrc`를 읽지 않게 하는 첫 인자다) `set -x`로 돌리지 않는다.
 - dispatch 유닛은 `DynamicUser=yes`로 돈다(`ubuntu` 계정이 아니다). 실행하는 동안 토큰은 이 유닛의
@@ -146,6 +169,14 @@ gh run list -R AirLens-cloud/airlens-data -w forecast-collect.yml --limit 8 \
 # guard 가 건너뛴 run 은 success 로 끝나지만 collect-forecast 잡이 skipped 로 보인다(같은 칸에 이미 수집됐고 그 archive 도 있음).
 # 예보가 실제로 갱신됐는지는 run 이 아니라 산출물로 본다: aq-data/forecast.json 의 generated_at.
 curl -sL https://huggingface.co/datasets/Robeedau/airlens-live/resolve/main/aq-data/forecast.json \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["generated_at"])'
+
+# 검증 5 — ml-predict 가 짝수 시 :25(UTC)에 시작해 발행까지 됐나
+# 타이머·로그는 검증 3 에서 유닛 이름만 airlens-ml-dispatch 로 바꾼다. 아래 generated_at 의 나이가 2시간 30분 안이어야 한다.
+# schedule 백업 run 에서 infer·publish 잡이 skipped 로 보이면 guard 가 건너뛴 것이다(정상).
+gh run list -R AirLens-cloud/airlens-data -w ml-predict.yml --limit 8 \
+  --json event,createdAt,status,conclusion --jq '.[] | [.event, .createdAt, .status, .conclusion] | @tsv'
+curl -sL https://huggingface.co/datasets/Robeedau/airlens-live/resolve/main/aq-data/predictions/grid_latest.json \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["generated_at"])'
 ```
 

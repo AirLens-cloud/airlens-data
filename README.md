@@ -30,7 +30,7 @@ Hugging Face 데이터셋 [`Robeedau/airlens-live`](https://huggingface.co/datas
 | `openaq-bulk-collect` | 일간(01:45 UTC) | OpenAQ 파라미터별 벌크 수집 → `insights-data/openaq-bulk/{YYYY-MM}/` (+ `manifest.json`) |
 | `policy-collect` | 주간(일 04:00 UTC) | 대기질 정책 레지스트리 → `insights-data/policy/` |
 | `contracts-publish` | 3h | 산출물 계약 manifest/registry/health 생성 → `meta/` (`product_manifest.json`·`source_registry.json`·`product_health.json`) |
-| `ml-predict` | 3h(:45) | 비공개 추론 wheel 로 PM2.5 격자 예측 + DQSS → `aq-data/predictions/` (`grid_latest.json`·`history/`), `aq-data/data_quality.json`, `aq-data/quality-history/`. 후보 모드면 `aq-data/_candidate/` (`PUBLISH_MODE`) |
+| `ml-predict` | 2h(:25, 수집 서버의 정시 dispatch) + 3h(:45) 백업 | 비공개 추론 wheel 로 PM2.5 격자 예측 + DQSS → `aq-data/predictions/` (`grid_latest.json`·`history/`), `aq-data/data_quality.json`, `aq-data/quality-history/`. 후보 모드면 `aq-data/_candidate/` (`PUBLISH_MODE`) |
 | `band-forecast` | 예보 수집 직후 + 6h(:50) 백업 | 비공개 추론 wheel 로 도시별 PM2.5 예측 밴드(p10·p50·p90) → `aq-data/forecast-band/latest.json`. 후보 모드면 `aq-data/_candidate/forecast-band/` (`PUBLISH_MODE`) |
 | `shadow-retention` | 일간(02:40 UTC) | E2 사이드카 shadow 슬롯 14일 초과분 정리 → `openaq-shadow/`, `sensor-community-shadow/` |
 | `candidate-prune` | 수동 | 컷오버 뒤 후보 파일 정리(기본 dry-run, 그 제품 워크플로가 production 일 때만) → `aq-data/_candidate/` |
@@ -50,7 +50,7 @@ HF 초기 시드(hf-live-seed)는 모노레포 정적 데이터 의존이라 이
 | [`DATA_SOURCES.md`](DATA_SOURCES.md) | 외부 데이터 출처·라이선스·표기 |
 | [`contracts/README.md`](contracts/README.md) | 발행물 계약(스키마) 색인, `validate.py` 사용법, DQSS 정의 |
 | [`contracts/EVIDENCE_CONTRACT.md`](contracts/EVIDENCE_CONTRACT.md) | 사용자에게 보이는 값이 지켜야 할 증거 규칙 |
-| [`e2-sidecar/README.md`](e2-sidecar/README.md) | E2 사이드카(OpenAQ·Sensor.Community 시간별 수집, 채팅 로그 pull, 예보 수집 정시 dispatch) |
+| [`e2-sidecar/README.md`](e2-sidecar/README.md) | E2 사이드카(OpenAQ·Sensor.Community 시간별 수집, 채팅 로그 pull, 예보 수집·ML 예측 정시 dispatch) |
 | [`scripts/etl/collect_policies/SOURCES.md`](scripts/etl/collect_policies/SOURCES.md) | 정책 레지스트리 수집원 |
 
 ## Secrets

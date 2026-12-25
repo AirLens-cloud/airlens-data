@@ -605,10 +605,39 @@ def test_predict_trigger_is_the_documented_schedule_plus_manual_dispatch_with_on
     assert set((trig["workflow_dispatch"] or {}).get("inputs") or {}) == {"max_age_hours"}
 
 
-def test_predict_has_separate_infer_and_publish_jobs_with_publish_after_infer(predict):
-    # Act / Assert
-    assert set(jobs(predict)) == {"infer", "publish"}
+def test_predict_has_a_backup_guard_then_separate_infer_and_publish_jobs_each_after_the_one_before(predict):
+    # Act / Assert — guard(공개 읽기만) → infer(wheel) → publish(쓰기 토큰) 순서다
+    assert set(jobs(predict)) == {"guard", "infer", "publish"}
+    assert "needs" not in jobs(predict)["guard"]
+    assert jobs(predict)["infer"].get("needs") == "guard"
     assert jobs(predict)["publish"].get("needs") == "infer"
+
+
+def test_predict_guard_runs_only_for_the_backup_schedule_and_reads_public_data_without_tokens(predict):
+    # Arrange
+    guard = jobs(predict)["guard"]
+    checkout, check = steps(guard)
+
+    # Act / Assert — 정시 run(workflow_dispatch)과 수동 run 은 판정을 거치지 않는다. 키 집합까지 고정해서 다른 것을 얹지 못하게 한다
+    assert sorted(guard_clauses(guard)) == sorted([REPO_GUARD, MAIN_REF_GUARD, "github.event_name == 'schedule'"])
+    assert set(guard) == {"name", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
+    assert guard["runs-on"] == "ubuntu-latest" and guard["permissions"] == {"contents": "read"}
+    assert guard["outputs"] == {"skip": "${{ steps.guard.outputs.skip }}"}
+    assert secrets_in(guard) == set()
+    assert str(checkout["uses"]).startswith("actions/checkout@") and set(checkout) <= {"name", "uses", "with"}
+    assert set(check) == {"name", "id", "run"} and check["id"] == "guard"  # if · env · continue-on-error 가 없다
+    assert logical_lines(check["run"]) == ["set -euo pipefail", "python3 scripts/ml/predict_backup_guard.py"]
+
+
+def test_predict_runs_and_publishes_when_the_guard_is_skipped_or_fails_and_stops_only_on_its_skip(predict):
+    # Arrange
+    infer, publish = (guard_clauses(jobs(predict)[job]) for job in ("infer", "publish"))
+
+    # Act / Assert — GitHub 는 상태 함수가 없는 조건에 `success()` 를 붙이고, 앞 잡이 건너뛰어지거나 실패하면 이어진 잡을 모두 건너뛴다. 정시 run 은
+    # guard 가 늘 건너뛰어지므로 두 잡 모두 `!cancelled()` 로 그 규칙을 끄고, publish 는 infer 의 결과를 직접 묻는다. 어느 한쪽에서 빠지면 정시 run 이
+    # 초록불로 끝나면서 발행은 되지 않는다.
+    assert sorted(infer) == sorted([REPO_GUARD, MAIN_REF_GUARD, "needs.guard.outputs.skip != 'true'", "!cancelled()"])
+    assert sorted(publish) == sorted([REPO_GUARD, MAIN_REF_GUARD, "needs.infer.result == 'success'", "!cancelled()"])
 
 
 def test_infer_job_keeps_joblib_from_starting_a_process_pool(predict):
@@ -1108,7 +1137,7 @@ def test_checkout_steps_do_not_persist_credentials(predict):
     checkouts = [s for _j, _i, s in all_steps(predict) if str(s.get("uses", "")).startswith("actions/checkout")]
 
     # Act / Assert
-    assert len(checkouts) == 2
+    assert len(checkouts) == len(jobs(predict))
     assert all((s.get("with") or {}).get("persist-credentials") is False for s in checkouts)
 
 
@@ -1824,7 +1853,7 @@ def test_the_hygiene_scan_covers_the_expected_files():
             "requirements-publish.lock.txt", "test_ml_workflow_safety.py",
             BAND_WORKFLOW, "band_guard.py", "check_band_env.py", "constraints-band.txt",
             "requirements-band-torch.lock.txt", "requirements-band.lock.txt",
-            "test_band_guard.py", "test_check_band_env.py"} <= names
+            "test_band_guard.py", "test_check_band_env.py", "predict_backup_guard.py", "test_predict_backup_guard.py"} <= names
 
 
 def test_every_allowed_repo_id_is_referenced_by_a_scanned_file():

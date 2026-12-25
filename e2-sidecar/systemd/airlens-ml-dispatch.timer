@@ -1,0 +1,19 @@
+[Unit]
+Description=AirLens ml-predict dispatch timer (every 2 hours at :25 UTC)
+Documentation=https://github.com/AirLens-cloud/airlens-data
+
+[Timer]
+# 00:25 / 02:25 / ... / 22:25 UTC.
+# Why :25 — the predictions read the hourly OpenAQ file, which the :15 collector publishes at :16-:19, so
+# the run starts right after a new file is there. It also stays clear of the hourly collectors
+# (:05 / :15 / :35) and of the forecast dispatch (:50).
+# Why every 2 hours and not every hour — each run asks Open-Meteo for the weather at about 360 grid cells
+# and every cell counts as one call. Hourly runs plus the other collectors on the same host would pass the
+# free limit of 10,000 calls a day.
+OnCalendar=*-*-* 00/2:25:00 UTC
+RandomizedDelaySec=0
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
