@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -157,3 +158,27 @@ def test_the_clock_is_read_after_the_lookup(tmp_path):
 
     # Assert
     assert order == ["lookup", "clock"]
+
+
+def test_run_the_way_the_workflow_runs_it_the_verdict_reaches_github_output(tmp_path, monkeypatch):
+    # Arrange — 인자 없이 스크립트로 돌린다: 환경변수 · 공개 저장소 조회 · 시계 · 종료 코드가 모두 기본값이다
+    published = datetime.now(timezone.utc) - timedelta(minutes=10)
+    paths: list[str] = []
+
+    def read_bytes(_self, rel_path):
+        paths.append(rel_path)
+        return grid(published.isoformat())
+
+    monkeypatch.setattr(cc.HttpSource, "read_bytes", read_bytes)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+
+    # Act
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(pbg.__file__, run_name="__main__")
+
+    # Assert — 이 길이 조용히 깨지면 skip 출력이 비어, run 은 초록불인데 예비가 매번 예측을 한 번 더 돈다
+    assert stopped.value.code == 0
+    assert (tmp_path / "out").read_text(encoding="utf-8") == "skip=true\n"
+    assert "건너뜀" in (tmp_path / "summary").read_text(encoding="utf-8")
+    assert paths == [pbg.GRID_LATEST]

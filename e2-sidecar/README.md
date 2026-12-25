@@ -104,14 +104,15 @@ Tailscale 접속, 주소는 private 런북)의 systemd 타이머가 매시 HF da
 - **왜 매시간이 아닌가.** 한 번 돌 때 Open-Meteo 무료 조회를 약 360번 쓴다(격자 칸 하나가
   한 번). 무료 한도는 하루 10,000번이고 호스트마다 따로 센다. IP마다 세는 한도지만 러너
   IP가 바뀐다고 빠져나가지 않고 우리 호출을 모두 더해서 지킨다. `data-collect-hourly`의
-  날씨 격자(한 번에 612)와 `forecast-collect`의 AIFS 보관(한 번에 75)이 같은 호스트
-  (`api.open-meteo.com`)를 쓰므로, 예측이 매시간이면 셋을 합쳐 한도를 넘는다.
+  날씨 격자(한 번에 612)와 `forecast-collect`의 AIFS 보관(예보 도시마다 한 번, 2026-12-24에
+  91곳)이 같은 호스트(`api.open-meteo.com`)를 쓰므로, 예측이 매시간이면 셋을 합쳐 한도를 넘는다.
 - **중복 방지는 워크플로 쪽이다.** 늦게 온 `schedule` 백업은 `ml-predict.yml`의 첫 잡 `guard`
   (`scripts/ml/predict_backup_guard.py`)가 마지막 발행이 2시간 30분 안이면 건너뛴다.
   `workflow_dispatch`로 시작한 run(정시·수동)은 이 판정을 거치지 않고 늘 돈다.
 - **이 타이머가 죽으면** 마지막 발행이 2시간 30분을 넘은 뒤에 온 `schedule` 백업이 돈다.
   예전처럼 늦을 뿐 멈추지 않는다. 되돌리기도 같다 — VM에서
-  `sudo systemctl disable --now airlens-ml-dispatch.timer`.
+  `sudo systemctl disable --now airlens-ml-dispatch.timer`. 다음 `deploy.sh`는 이 타이머를
+  다시 켜므로, 오래 꺼 둘 때는 `deploy.sh`의 켜는 줄에서도 뺀다.
 - 실패 처리와 로그 모양은 위 예보 쪽과 같다(이름만 `ml-predict.yml`).
 
 ## 운영 원칙
