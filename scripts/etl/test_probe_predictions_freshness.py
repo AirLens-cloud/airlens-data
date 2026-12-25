@@ -21,8 +21,8 @@ import probe_predictions_freshness as m
 
 UTC = timezone.utc
 NOW = datetime(2026, 9, 3, 12, 0, tzinfo=UTC)
-MAX_AGE = timedelta(hours=4)  # 판정 규칙을 4h 경계로 시험한다. 운영 기본값은 `m.DEFAULT_MAX_AGE_HOURS`(8h)
-CADENCE = timedelta(hours=3)
+MAX_AGE = timedelta(hours=4)  # 판정 규칙을 4h 경계로 시험한다(운영 기본값 `m.DEFAULT_MAX_AGE_HOURS` 과 같은 값)
+CADENCE = timedelta(hours=3)  # 규칙 시험용 값이다. 운영 주기는 2h(`m.DEFAULT_CADENCE_HOURS`)
 REPO = "example-org/example-repo"
 TOKEN = "unit-test-token-value"
 
