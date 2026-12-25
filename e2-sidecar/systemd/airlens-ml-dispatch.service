@@ -1,0 +1,42 @@
+[Unit]
+Description=AirLens ml-predict dispatch (E2 timer → GitHub workflow_dispatch)
+Documentation=https://github.com/AirLens-cloud/airlens-data
+After=network-online.target
+Wants=network-online.target
+# Same limits as airlens-forecast-dispatch.service, for the reasons written there: the 10 min window is
+# longer than RestartSec, so a dispatch that keeps failing stops after the second try.
+StartLimitIntervalSec=10min
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+# The same script and token as airlens-forecast-dispatch.service, started with another workflow name.
+# A dynamic user of its own keeps the token out of reach of the hourly collectors.
+DynamicUser=yes
+ExecStart=/usr/local/bin/dispatch-forecast-collect.sh ml-predict.yml
+
+# Secrets as files, never as literals (systemd LoadCredential pattern). The token's scope is described in
+# airlens-forecast-dispatch.service: it covers the workflows of this repository and nothing else.
+LoadCredential=gh_dispatch_pat:/etc/airlens/gh_dispatch_pat
+
+# 1GB box: keep any OOM inside this unit's cgroup (sshd must survive). This job is one curl call.
+MemoryAccounting=yes
+MemoryHigh=40M
+MemoryMax=50M
+
+# One retry absorbs a transient blip. If it fails again the workflow's own schedule is the backup.
+Restart=on-failure
+RestartSec=90s
+# The longest run is four requests of at most 30 s each.
+TimeoutStartSec=3min
+
+# bash and curl hold the token in memory: a crash must not leave a core file with it.
+LimitCORE=0
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

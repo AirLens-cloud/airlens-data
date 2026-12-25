@@ -1,6 +1,7 @@
 """E2 VM 의 `dispatch-forecast-collect.sh` 를 가짜 `curl` 로 돌려 호출 모양·실패 처리·토큰 비노출을 고정한다 (AAA, 네트워크 0).
 
 **왜 이 파일이 있나.** 이 스크립트는 VM 의 systemd 타이머가 6시간마다 불러 `forecast-collect.yml` 을 `workflow_dispatch` API 로 시작시킨다.
+인자로 `ml-predict.yml` 을 주면 그 워크플로를 시작시킨다(2시간마다, 다른 타이머). 인자 시험만 두 워크플로를 보고, 나머지는 인자 없는 쪽으로 본다.
 VM 에서만 돌고 PR 에서는 아무도 안 돌리는 코드라서, 어긋나도 다음 슬롯에 로그 한 줄이 실패로 찍힐 뿐 아무도 모른다. 실패해도 워크플로의
 `schedule` 백업이 몇 시간 늦게 대신 수집하므로 "정시 수집이 조용히 사라지는" 것이 가장 나쁜 실패다. 그리고 이 스크립트는 레포 쓰기 권한이 있는
 토큰을 다룬다 — 토큰이 명령줄·환경·로그 어디에든 새면 같은 VM 의 다른 사용자(`ps`·journal)가 읽을 수 있다.
@@ -18,6 +19,7 @@ VM 에서만 돌고 PR 에서는 아무도 안 돌리는 코드라서, 어긋나
      HTTP 코드와 본문의 첫 `message`, 읽은 상태(또는 조회 코드)를 한 줄로 남긴다 — 인쇄 가능한 ASCII 200자 이하의 `message` 이고 토큰이 가려져 있다.
   3. 임시 본문 파일은 어떤 경로로 끝나도 남지 않는다. 이전 요청의 본문이 다음 오류 메시지에 섞이지 않는다.
   4. `set -x` 를 쓰지 않는다. 토큰 검사 문자 범위가 로케일에 흔들리지 않는다.
+  5. 워크플로 이름 인자는 정해 둔 두 이름만 받는다. 그 밖의 값은 요청을 보내기 전에 실패하고 로그에 찍지 않는다.
 
 한계: 실제 GitHub API 의 응답은 못 본다(상태 코드·본문 문구는 각본이다). curl 의 `-K -` 설정 해석과 `-w`·`-o` 동작은 실제 curl 로 따로 확인했다.
 """
@@ -46,6 +48,7 @@ API = "https://api.github.com/repos/AirLens-cloud/airlens-data/actions/workflows
 DISPATCH_URL = f"{API}/dispatches"
 STATE_URL = API  # 워크플로 객체 조회(GET)
 ENABLE_URL = f"{API}/enable"
+ML_WORKFLOW = "ml-predict.yml"  # 인자로 고르는 두 번째 워크플로
 LOG = "dispatch-forecast-collect: "
 BAD_TOKEN = LOG + "credential gh_dispatch_pat is empty or has characters outside [A-Za-z0-9_]\n"
 DISABLED = json.dumps({"message": "Cannot trigger a workflow_dispatch on a disabled workflow"})
@@ -214,7 +217,7 @@ class Lab:
     def respond(self, *replies: dict) -> None:
         self.state.write_text(json.dumps({"token": TOKEN, "calls": str(self.calls_file), "responses": list(replies)}), encoding="utf-8")
 
-    def run(self, *, credentials: bool = True, env: dict[str, str] | None = None) -> Run:
+    def run(self, *args: str, credentials: bool = True, env: dict[str, str] | None = None) -> Run:
         full_env = {
             "PATH": f"{self.bin_dir}:/usr/bin:/bin",
             "HOME": str(self.work_dir),
@@ -225,7 +228,7 @@ class Lab:
             full_env["CREDENTIALS_DIRECTORY"] = str(self.cred_dir)
         full_env.update(env or {})
         done = subprocess.run(
-            [self.bash, str(SCRIPT)], env=full_env, cwd=self.work_dir, stdin=subprocess.DEVNULL,
+            [self.bash, str(SCRIPT), *args], env=full_env, cwd=self.work_dir, stdin=subprocess.DEVNULL,
             capture_output=True, timeout=60, check=False,
         )
         lines = self.calls_file.read_text(encoding="utf-8").splitlines() if self.calls_file.exists() else []
@@ -1142,17 +1145,77 @@ def test_the_script_needs_neither_jq_nor_python_on_the_vm():
     assert not re.search(r"\b(jq|python3?|perl|node)\b", code)
 
 
-def test_the_script_targets_the_workflow_file_and_repository_of_this_repo():
+def _allowed_workflows() -> list[str]:
+    """스크립트의 `case` 가 받아들이는 워크플로 이름들."""
+    code = "\n".join(_code_lines())
+    found = re.search(r'^case "\$WORKFLOW" in\n\s*([a-z.|-]+)\) ;;\n', code, re.M)
+    assert found, "스크립트의 허용 목록을 못 찾았다 — 추출이 깨졌다(vacuous pass 방지)"
+    return found.group(1).split("|")
+
+
+def test_the_script_targets_workflow_files_and_the_repository_of_this_repo():
     # Arrange
-    constants = dict(re.findall(r'^(REPO|WORKFLOW|REF)="([^"$]+)"$', SCRIPT_TEXT, re.M))
-    assert set(constants) == {"REPO", "WORKFLOW", "REF"}, "스크립트의 상수를 못 찾았다 — 추출이 깨졌다(vacuous pass 방지)"
-    workflow = yaml.safe_load((WORKFLOW_DIR / constants["WORKFLOW"]).read_text(encoding="utf-8"))
+    constants = dict(re.findall(r'^(REPO|REF)="([^"$]+)"$', SCRIPT_TEXT, re.M))
+    default = re.search(r'^WORKFLOW="\$\{1-([a-z.-]+)\}"$', SCRIPT_TEXT, re.M)
+    assert set(constants) == {"REPO", "REF"} and default, "스크립트의 상수를 못 찾았다 — 추출이 깨졌다(vacuous pass 방지)"
 
     # Act
-    triggers = workflow.get("on", workflow.get(True))
+    workflows = {name: yaml.safe_load((WORKFLOW_DIR / name).read_text(encoding="utf-8")) for name in _allowed_workflows()}
 
     # Assert — 이 시험의 URL 은 스크립트와 독립으로 적은 것이다. 파일 이름·저장소·브랜치가 어긋나면 API 가 404/422 로 거절한다
-    assert DISPATCH_URL == f"https://api.github.com/repos/{constants['REPO']}/actions/workflows/{constants['WORKFLOW']}/dispatches"
-    assert "workflow_dispatch" in triggers, "대상 워크플로가 workflow_dispatch 를 받지 않는다 — API 가 422 로 거절한다"
-    assert f"github.repository == '{constants['REPO']}'" in workflow["jobs"]["guard"]["if"]
+    assert DISPATCH_URL == f"https://api.github.com/repos/{constants['REPO']}/actions/workflows/{default.group(1)}/dispatches"
     assert constants["REF"] == "main"
+    assert set(workflows) == {default.group(1), ML_WORKFLOW} == {"forecast-collect.yml", "ml-predict.yml"}
+    for name, workflow in workflows.items():
+        triggers = workflow.get("on", workflow.get(True))
+        assert "workflow_dispatch" in triggers, f"{name} 이 workflow_dispatch 를 받지 않는다 — API 가 422 로 거절한다"
+        inputs = (triggers["workflow_dispatch"] or {}).get("inputs") or {}
+        assert not [key for key, spec in inputs.items() if (spec or {}).get("required")], f"{name}: 스크립트는 입력 없이 부른다"
+        assert f"github.repository == '{constants['REPO']}'" in workflow["jobs"]["guard"]["if"]
+
+
+# ── 워크플로 이름 인자 ───────────────────────────────────────────────────────
+def test_the_workflow_argument_decides_every_url_and_the_log_lines(lab):
+    # Arrange — 요청 네 가지(dispatch · 상태 조회 · enable · 다시 dispatch)를 모두 지나는 가장 긴 길
+    api = f"https://api.github.com/repos/AirLens-cloud/airlens-data/actions/workflows/{ML_WORKFLOW}"
+    lab.respond(reply(422, DISABLED), INACTIVE, reply(204), reply(200, RUN_BODY))
+
+    # Act
+    run = lab.run(ML_WORKFLOW)
+
+    # Assert — 어느 요청도 기본 워크플로로 새지 않는다
+    assert (run.code, run.err) == (0, "")
+    assert run.requests == [("POST", f"{api}/dispatches"), ("GET", api), ("PUT", f"{api}/enable"), ("POST", f"{api}/dispatches")]
+    assert run.calls[0].data == '{"ref":"main"}'
+    assert f"; {ML_WORKFLOW} is disabled_inactivity — enabling it" in run.out
+    assert run.out.endswith(f"{LOG}dispatched {ML_WORKFLOW} on main after enabling it (HTTP 200, run {RUN_ID})\n")
+    assert "forecast-collect.yml" not in run.out
+
+
+def test_naming_the_default_workflow_does_the_same_as_no_argument(lab):
+    # Arrange
+    lab.respond(reply(204))
+
+    # Act
+    run = lab.run("forecast-collect.yml")
+
+    # Assert
+    assert (run.code, run.out) == (0, f"{OK} (HTTP 204)\n")
+    assert run.requests == [("POST", DISPATCH_URL)]
+
+
+@pytest.mark.parametrize(
+    "argument",
+    ["", " ", "ml-predict", "ML-PREDICT.yml", "band-forecast.yml", "ml-predict.yml ", "../ml-predict.yml", "ml-predict.yml/../x.yml", "ml-predict.yml?a=1", "*", "forecast-collect.yml|ml-predict.yml"],
+)
+def test_any_other_workflow_argument_stops_before_any_request_and_is_not_printed(lab, argument):
+    # Arrange
+    lab.respond(reply(204))
+
+    # Act
+    run = lab.run(argument)
+
+    # Assert — 빈 인자를 기본값으로 읽지 않는다: 유닛의 변수가 비어도 엉뚱한 워크플로를 시작시키지 않는다. 문구는 고정이라 받은 값이 로그에 없다
+    assert run.code == 1
+    assert run.calls == []
+    assert (run.out, run.err) == ("", f"{LOG}unknown workflow argument (allowed: forecast-collect.yml, ml-predict.yml)\n")

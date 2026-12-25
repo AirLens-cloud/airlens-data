@@ -158,8 +158,8 @@ Layout mirrors the former Supabase Storage buckets:
 |---|---|---|
 | `aq-data/current-*-grid.json` | Global pollutant grids (PM2.5/PM10/O3/NO2/CO) | hourly |
 | `aq-data/timeline/` | GEFS-Aerosols PM2.5 frames, -24h..+24h, 3h step | every 3h |
-| `aq-data/predictions/grid_latest.json` | AOD→PM2.5 model predictions (p10-p90 + DQSS) | every 3h |
-| `aq-data/predictions/history/` | Timestamped prediction snapshots (30-day retention) | every 3h |
+| `aq-data/predictions/grid_latest.json` | AOD→PM2.5 model predictions (p10-p90 + DQSS) | every 2h |
+| `aq-data/predictions/history/` | Timestamped prediction snapshots (30-day retention) | every 2h |
 | `aq-data/forecast-archive/` | CAMS/AIFS forecast snapshots (30-day retention) | 6-hourly |
 | `wind-data/` | Weather / marine grids | hourly |
 | `news-data/articles.json` | RSS-collected environment/air-quality news (merged, article_url-deduped) | every 6h |
