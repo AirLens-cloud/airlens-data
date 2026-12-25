@@ -76,7 +76,7 @@ def test_workflow_exists():
 def test_collector_steps_are_discovered():
     # 파싱이 깨져 0개를 걷어오면 아래 계약들이 전부 무의미해진다.
     names = [n for n, _ in _collector_steps(_text())]
-    assert len(names) >= 4, f"수집 스텝 파싱 실패 — 걷어온 것: {names}"
+    assert len(names) == 3, f"수집 스텝 파싱 실패 — 걷어온 것: {names}"
 
 
 @pytest.mark.parametrize("name", [n for n, _ in _collector_steps(_text().replace("\r\n", "\n"))])

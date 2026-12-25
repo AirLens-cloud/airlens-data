@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 
 # 발행 대상 소스 — 워크플로의 수집 step 과 1:1. 여기가 정본이고, 워크플로는 이
 # 목록을 자기 쪽에 복사하지 않는다(복사하면 소스 추가 시 한쪽만 늘어난다).
-SOURCE_NAMES: tuple[str, ...] = ("cams", "gefs-chem", "airkorea", "eea-utd")
+SOURCE_NAMES: tuple[str, ...] = ("cams", "gefs-chem", "eea-utd")
 
 INDEX_NOTE = (
     "Interim per-source index — NOT the design SOT's geocell-tiled "

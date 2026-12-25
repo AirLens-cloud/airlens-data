@@ -4,8 +4,7 @@ name: Mac Free Global AQ Snapshot Publish
 # 작업 단계: W2 — "publish workflow + CDN 착지 검증".
 #
 # Runs the mac AQ producers (CAMS global gases+PM, NOAA GEFS-Aerosols global PM,
-# AirKorea + EEA-UTD regional observations — AirKorea is cred-gated and skips
-# without a key, EEA is keyless), pipes each through the shared
+# EEA-UTD regional observations — EEA is keyless), pipes each through the shared
 # QA -> provenance -> quantize step (build_mac_aq_snapshot.py), and publishes the result
 # to the public HF dataset repo (Robeedau/airlens-live, `mac-data/data/**` prefix) via
 # scripts/etl/hf_publish.py — no Supabase DB/Edge Function/R2 in this hot path (design SOT
@@ -68,20 +67,19 @@ jobs:
     # backstop is the real fix ... it needs their upstream latency measured, not
     # guessed") is now done, because the failure it predicted actually happened. Run
     # 30353041479 (11:00Z) hung in CAMS for the full 25 minutes and was CANCELLED, and
-    # cancellation skips every later step: GEFS, AirKorea and EEA never ran. One broken
-    # source took down the publish for all four, and the healthcheck probe then reported
-    # airkorea/eea-utd `stale` + cams `absent` — three symptoms, one cause.
+    # cancellation skips every later step: GEFS and EEA never ran. One broken
+    # source took down the publish, and the healthcheck probe then reported
+    # eea-utd `stale` + cams `absent` — one underlying cause.
     #
     # The latency is now measured, not guessed (successful runs 30340906216 /
     # 30330875144 / 30329711266):
     #   CAMS      3s / 89s / 38s   -> backstop 300s  (3.4x worst success)
     #   GEFS      5s /  5s /  7s   -> backstop 120s  (17x)
-    #   AirKorea 87s / 97s / 151s  -> backstop 300s  (2x)
     #   EEA     362s / 601s / 601s -> backstop 840s  (unchanged, self-bounds at 600s)
-    # Worst case 1560s + setup/publish overhead (~180s) = ~1740s, so the job timeout has
+    # Worst case 1260s + setup/publish overhead (~180s) = ~1440s, so the job timeout has
     # to exceed that or an all-slow run reintroduces the very cancellation this fixes.
     # hosted 콜드 스타트(apt + pip + setup-python)를 감안해 오버헤드를 90s -> 180s 로 잡았다.
-    # 35 min = 2100s leaves ~360s of margin. Hourly cron with `concurrency: mac-data-publish`
+    # 35 min = 2100s leaves ~660s of margin. Hourly cron with `concurrency: mac-data-publish`
     # tolerates it, and with per-step backstops in place a hang can no longer reach it.
     # The arithmetic is enforced by scripts/etl/test_mac_publish_timeouts.py.
     timeout-minutes: 35
@@ -127,19 +125,12 @@ jobs:
         id: creds
         env:
           CDS_API_KEY: ${{ secrets.CDS_API_KEY }}
-          AIRKOREA_API_KEY: ${{ secrets.AIRKOREA_API_KEY }}
         run: |
           if [ -z "${CDS_API_KEY:-}" ]; then
             echo "::warning::CDS_API_KEY not set — CAMS global collection skipped this run"
             echo "cams=false" >> "$GITHUB_OUTPUT"
           else
             echo "cams=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -z "${AIRKOREA_API_KEY:-}" ]; then
-            echo "::warning::AIRKOREA_API_KEY not set in the GitHub Actions secrets namespace (it currently only exists in the Supabase Edge namespace, a separate store) — AirKorea collection skipped this run. Register with: gh secret set AIRKOREA_API_KEY"
-            echo "airkorea=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "airkorea=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect CAMS global (gases + PM)
@@ -170,20 +161,6 @@ jobs:
         run: |
           mkdir -p "$RAW_DIR"
           timeout 120 python3 scripts/etl/collect_gefs_chem_global.py
-
-      - name: Collect AirKorea regional observations
-        id: airkorea
-        if: steps.creds.outputs.airkorea == 'true'
-        continue-on-error: true
-        env:
-          AIRKOREA_API_KEY: ${{ secrets.AIRKOREA_API_KEY }}
-          MAC_AIRKOREA_OUTPUT_PATH: ${{ runner.temp }}/raw/airkorea.json
-        # Backstop — see the CAMS step. This collector walks the sido list sequentially,
-        # so a slow upstream stretches its wall time rather than failing outright
-        # (87-151s measured); 300s bounds the tail without cutting a healthy run.
-        run: |
-          mkdir -p "$RAW_DIR"
-          timeout 300 python3 scripts/etl/collect_mac_airkorea.py
 
       - name: Collect EEA Up-To-Date regional observations
         id: eea_utd
@@ -252,16 +229,14 @@ jobs:
           # and the remaining-work inventory read that as "key not set".
           OUTCOMES_PATH: ${{ runner.temp }}/collector-outcomes.json
           # GitHub Actions sets outcome="skipped" (never empty) when a step's `if:`
-          # is false — no `||` fallback needed for the guarded cams/airkorea steps.
+          # is false — no `||` fallback needed for the guarded cams step.
           CAMS_OUTCOME: ${{ steps.cams.outcome }}
           GEFS_CHEM_OUTCOME: ${{ steps.gefs_chem.outcome }}
-          AIRKOREA_OUTCOME: ${{ steps.airkorea.outcome }}
           EEA_UTD_OUTCOME: ${{ steps.eea_utd.outcome }}
         run: |
           declare -A OUTCOMES=(
             [cams]="$CAMS_OUTCOME"
             [gefs-chem]="$GEFS_CHEM_OUTCOME"
-            [airkorea]="$AIRKOREA_OUTCOME"
             [eea-utd]="$EEA_UTD_OUTCOME"
           )
           for name in "${!OUTCOMES[@]}"; do
@@ -277,7 +252,6 @@ jobs:
           print(json.dumps({
               "cams": os.environ["CAMS_OUTCOME"],
               "gefs-chem": os.environ["GEFS_CHEM_OUTCOME"],
-              "airkorea": os.environ["AIRKOREA_OUTCOME"],
               "eea-utd": os.environ["EEA_UTD_OUTCOME"],
           }))
           PYEOF
@@ -288,7 +262,6 @@ jobs:
           declare -A RAW=(
             [cams]="$RAW_DIR/cams.json"
             [gefs-chem]="$RAW_DIR/gefs-chem.json"
-            [airkorea]="$RAW_DIR/airkorea.json"
             [eea-utd]="$RAW_DIR/eea-utd.json"
           )
           for name in "${!RAW[@]}"; do
@@ -308,7 +281,7 @@ jobs:
       - name: Fetch last-good baseline (outage tolerance — never let one bad run erase a source)
         run: |
           mkdir -p site/data/mac/v1/sources
-          for name in cams gefs-chem airkorea eea-utd; do
+          for name in cams gefs-chem eea-utd; do
             if curl -fsSL "${HF_LIVE_BASE}/data/mac/v1/sources/${name}.json" \
                 -o "site/data/mac/v1/sources/${name}.json" 2>/dev/null; then
               echo "  ${name}: baseline fetched from HF"
@@ -349,7 +322,7 @@ jobs:
           # from "the collector has been dead for a week and we are still serving
           # the last good file". Record which one it was.
           SERVED='{}'
-          for name in cams gefs-chem airkorea eea-utd; do
+          for name in cams gefs-chem eea-utd; do
             fresh="$FINAL_DIR/${name}.json"
             dest="site/data/mac/v1/sources/${name}.json"
             if [ -f "$fresh" ]; then
@@ -421,6 +394,7 @@ jobs:
       # `.../data/web/v1/...`) join keeps working with only BASE swapped to
       # `https://huggingface.co/datasets/Robeedau/airlens-live/resolve/main/mac-data`
       # (GitHub Pages retired — see header comment).
+      # 2026-12-25: 원자료의 변경금지 조건 때문에 airkorea 가공 파일은 발행 중단·삭제.
       - name: Publish to HF (mac-data/data/mac/v1 + mac-data/data/web/v1)
         # hf_publish.py's `upload` refuses an empty source directory (guard_no_empty_replace
         # spirit) — guard here too so a from-scratch first run with no baseline and no fresh
@@ -429,6 +403,7 @@ jobs:
           if [ -n "$(find site/data/mac/v1 -type f -print -quit)" ]; then
             python3 scripts/etl/hf_publish.py upload \
               --src site/data/mac/v1 --dest mac-data/data/mac/v1 \
+              --delete-pattern sources/airkorea.json \
               --message "mac/v1 snapshot publish"
           else
             echo "  site/data/mac/v1: empty this run — nothing to publish"

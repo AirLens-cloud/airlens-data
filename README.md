@@ -25,7 +25,7 @@ Hugging Face 데이터셋 [`Robeedau/airlens-live`](https://huggingface.co/datas
 | `forecast-collect` | 6h | Open-Meteo CAMS 도시별 PM2.5 예보 → `aq-data/forecast.json` (도시 시드 = `seed/cams_forecast.json`) |
 | `firms-collect` | 6h | NASA FIRMS 화재 핫스팟 → `wind-data/active-fires.json` |
 | `news-collect` | 6h | RSS 뉴스 → `news-data/articles.json` |
-| `mac-data-publish` | 1h | CAMS + GEFS-chem + AirKorea + EEA → `mac-data/data/{mac,web}/v1/` |
+| `mac-data-publish` | 1h | CAMS + GEFS-chem + EEA → `mac-data/data/{mac,web}/v1/` |
 | `hf-live-squash` | 주간(일 19:20 UTC) | HF repo 히스토리 squash (용량 관리) |
 | `openaq-bulk-collect` | 일간(01:45 UTC) | OpenAQ 파라미터별 벌크 수집 → `insights-data/openaq-bulk/{YYYY-MM}/` (+ `manifest.json`) |
 | `policy-collect` | 주간(일 04:00 UTC) | 대기질 정책 레지스트리 → `insights-data/policy/` |
@@ -89,7 +89,6 @@ HF 초기 시드(hf-live-seed)는 모노레포 정적 데이터 의존이라 이
 |---|---|
 | `NASA_FIRMS_MAP_KEY` | firms-collect |
 | `CDS_API_KEY` | mac-data-publish (Copernicus ADS — CAMS. `CDS_API_URL`은 워크플로에 하드코딩) |
-| `AIRKOREA_API_KEY` | mac-data-publish (공공데이터포털 에어코리아) |
 | `OPENAQ_API_KEY` | openaq-bulk-collect |
 | `OPENAI_API_KEY` | policy-collect — 선택, 수동 실행에서 `run_llm_extract`를 켤 때만 |
 
