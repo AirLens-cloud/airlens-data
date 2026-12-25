@@ -44,16 +44,25 @@ def test_index_covers_every_source_even_when_absent():
     assert all(e["available"] is False for e in index["sources"].values())
 
 
+def test_retired_source_is_absent_even_with_old_envelope_and_outcome():
+    index = m.build_index(
+        {"airkorea": _ENVELOPE}, {"airkorea": "success"},
+        {"airkorea": "baseline"}, NOW, coverage={"airkorea": {"stations": 1}},
+    )
+    assert set(index["sources"]) == {"cams", "gefs-chem", "eea-utd"}
+    assert "airkorea" not in m.render_summary(index)
+
+
 def test_records_why_a_source_is_missing():
     # Arrange — 자격증명 부재로 건너뛴 것과 수집기가 죽은 것은 다른 사건이다
-    outcomes = {"cams": "failure", "airkorea": "skipped", "gefs-chem": "success"}
+    outcomes = {"cams": "failure", "eea-utd": "skipped", "gefs-chem": "success"}
 
     # Act
     index = m.build_index({}, outcomes, {}, NOW)
 
     # Assert
     assert index["sources"]["cams"]["unavailableReason"] == "failure"
-    assert index["sources"]["airkorea"]["unavailableReason"] == "skipped"
+    assert index["sources"]["eea-utd"]["unavailableReason"] == "skipped"
     assert "unavailableReason" not in index["sources"]["gefs-chem"]
 
 
@@ -146,6 +155,20 @@ def test_workflow_invokes_the_extracted_builder():
     assert "scripts/etl/build_mac_index.py" in text
     # 옛 인라인 조립이 남아 있으면 두 곳이 index 를 쓰게 된다
     assert 'index["sources"][name] = {' not in text
+
+
+def test_workflow_mentions_retired_source_only_for_exact_deletion_and_reason():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    mentions = [line.strip() for line in text.splitlines() if "airkorea" in line.lower()]
+    assert mentions == [
+        "# 2026-12-25: 원자료의 변경금지 조건 때문에 airkorea 가공 파일은 발행 중단·삭제.",
+        "--delete-pattern sources/airkorea.json \\",
+    ]
+    assert re.findall(r"--delete-pattern\s+(\S+)", text) == ["sources/airkorea.json"]
+    publish = text.split("      - name: Publish to HF", 1)[1]
+    mac_upload, web_upload = publish.split("--src site/data/web/v1", 1)
+    assert "--dest mac-data/data/mac/v1" in mac_upload
+    assert "--delete-pattern" not in web_upload
 
 
 def test_workflow_passes_outcome_and_served_from_paths():

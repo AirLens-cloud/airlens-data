@@ -276,7 +276,10 @@ def check_contract(src: str, schema: str, targets_glob: str = "*.json") -> None:
     print(f"contract ok: {len(targets)} file(s) vs {schema}")
 
 
-def upload(api: HfApi, src: str, dest: str, message: str | None) -> None:
+def upload(
+    api: HfApi, src: str, dest: str, message: str | None,
+    delete_patterns: list[str] | None = None,
+) -> None:
     path = Path(src)
     if not path.exists():
         print(f"ERROR: source not found: {src}", file=sys.stderr)
@@ -292,9 +295,14 @@ def upload(api: HfApi, src: str, dest: str, message: str | None) -> None:
             repo_type=REPO_TYPE,
             path_in_repo=dest,
             commit_message=message or f"Update {dest} ({len(files)} files)",
+            # Patterns are relative to dest. Omit the keyword for existing callers.
+            **({"delete_patterns": delete_patterns} if delete_patterns is not None else {}),
         ))
         print(f"uploaded dir {src} ({len(files)} files) -> {REPO_ID}/{dest}")
     else:
+        if delete_patterns is not None:
+            print("ERROR: delete_patterns requires a source directory", file=sys.stderr)
+            sys.exit(1)
         if path.stat().st_size == 0:
             # 빈 파일이 정상본을 덮어쓰는 사고 방지 (guard_no_empty_replace 정신)
             print(f"ERROR: refusing to upload empty file: {src}", file=sys.stderr)
@@ -423,6 +431,10 @@ def main() -> None:
     p_up.add_argument("--dest", required=True)
     p_up.add_argument("--message", default=None)
     p_up.add_argument(
+        "--delete-pattern", action="append", default=None,
+        help="업로드 디렉터리의 --dest 기준 삭제 경로. 생략하면 원격 파일을 삭제하지 않는다.",
+    )
+    p_up.add_argument(
         "--schema",
         default=None,
         help="계약 이름(예: current-aq-grid.v1), 스키마 파일 경로, 또는 auto(페이로드의 "
@@ -461,7 +473,7 @@ def main() -> None:
         if args.schema:
             check_contract(args.src, args.schema, args.schema_targets)
         ensure_repo(api)
-        upload(api, args.src, args.dest, args.message)
+        upload(api, args.src, args.dest, args.message, delete_patterns=args.delete_pattern)
     elif args.cmd == "batch":
         # 원격을 건드리기 전에 입력과 계약을 전부 검증한다 — 하나라도 위반이면
         # 아무것도 올리지 않는다 (커밋 1개 = 전부 아니면 전무).

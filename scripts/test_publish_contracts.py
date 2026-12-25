@@ -71,6 +71,12 @@ def test_source_ids_are_unique():
     assert len(ids) == len(set(ids))
 
 
+def test_mac_catalog_does_not_advertise_retired_source():
+    product = next(p for p in pc.PRODUCTS if p["productId"] == "mac-data")
+    assert "airkorea" not in json.dumps(product).lower()
+    assert "airkorea" not in {s["sourceId"] for s in pc.SOURCES}
+
+
 def test_every_product_has_at_least_one_declared_path():
     for product in pc.PRODUCTS:
         assert product["paths"], f"{product['productId']} has no declared paths"

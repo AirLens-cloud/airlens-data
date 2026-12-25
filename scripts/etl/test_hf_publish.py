@@ -494,3 +494,91 @@ def test_cli_batch_rejects_bad_dest_before_touching_the_remote(monkeypatch, tmp_
         hp.main()
     assert e.value.code == 1
     assert api.calls == []
+
+
+class _FolderRepo:
+    """Fake remote storage; use the installed SDK's real deletion selection, offline."""
+
+    def __init__(self, files):
+        self.files = set(files)
+        self.calls = []
+        self.list_calls = 0
+
+    def list_repo_files(self, **kwargs):
+        self.list_calls += 1
+        return sorted(self.files)
+
+    def upload_folder(self, **kwargs):
+        self.calls.append(kwargs)
+        # No client/token construction and no network: only path matching is real.
+        ops = hp.HfApi._prepare_folder_deletions(
+            self, repo_id=kwargs["repo_id"], repo_type=kwargs["repo_type"],
+            revision=None, path_in_repo=kwargs["path_in_repo"],
+            delete_patterns=kwargs.get("delete_patterns"),
+        )
+        for op in ops:
+            self.files.remove(op.path_in_repo)
+        root = hp.Path(kwargs["folder_path"])
+        for path in root.rglob("*"):
+            if path.is_file():
+                self.files.add(f'{kwargs["path_in_repo"]}/{path.relative_to(root).as_posix()}')
+
+
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_folder_upload_deletes_only_exact_relative_path_and_tolerates_absence(tmp_path, target_exists):
+    dest = "mac-data/data/mac/v1"
+    target = f"{dest}/sources/airkorea.json"
+    kept = {
+        f"{dest}/sources/eea-utd.json", f"{dest}/sources/cams.json",
+        f"{dest}/sources/airkorea.json.bak", f"{dest}/sources/nested/airkorea.json",
+        "aq-data/sources/airkorea.json", "mac-data/data/web/v1/health.json",
+    }
+    api = _FolderRepo(kept | ({target} if target_exists else set()))
+    (tmp_path / "index.json").write_text("{}")
+
+    # The second publish also succeeds after the first one removed the file.
+    for _ in range(2):
+        hp.upload(api, str(tmp_path), dest, None, delete_patterns=["sources/airkorea.json"])
+        assert api.files == kept | {f"{dest}/index.json"}
+    assert api.calls[0]["delete_patterns"] == ["sources/airkorea.json"]
+
+
+def test_folder_upload_without_deletion_keeps_old_call_and_all_remote_files(tmp_path):
+    dest = "aq-data"
+    api = _FolderRepo({"aq-data/old.json", "aq-data/sources/airkorea.json"})
+    (tmp_path / "current.json").write_text("{}")
+
+    hp.upload(api, str(tmp_path), dest, None)
+
+    assert api.calls == [{
+        "folder_path": str(tmp_path), "repo_id": hp.REPO_ID, "repo_type": hp.REPO_TYPE,
+        "path_in_repo": dest, "commit_message": "Update aq-data (1 files)",
+    }]
+    assert api.list_calls == 0
+    assert api.files == {"aq-data/old.json", "aq-data/sources/airkorea.json", "aq-data/current.json"}
+
+
+def test_cli_passes_exact_deletion_to_folder_upload(monkeypatch, tmp_path):
+    (tmp_path / "index.json").write_text("{}")
+    dest = "mac-data/data/mac/v1"
+    api = _FolderRepo({f"{dest}/sources/airkorea.json"})
+    monkeypatch.setattr(hp, "_api", lambda: api)
+    monkeypatch.setattr(hp, "ensure_repo", lambda api: None)
+    monkeypatch.setattr(hp.sys, "argv", [
+        "hf_publish.py", "upload", "--src", str(tmp_path), "--dest", dest,
+        "--delete-pattern", "sources/airkorea.json",
+    ])
+
+    hp.main()
+
+    assert api.files == {f"{dest}/index.json"}
+    assert api.calls[0]["delete_patterns"] == ["sources/airkorea.json"]
+
+
+def test_file_upload_rejects_deletion_option_before_upload(tmp_path):
+    src = tmp_path / "current.json"
+    src.write_text("{}")
+    api = _FolderRepo(set())
+    with pytest.raises(SystemExit, match="1"):
+        hp.upload(api, str(src), "aq-data/current.json", None, delete_patterns=["old.json"])
+    assert api.calls == []
